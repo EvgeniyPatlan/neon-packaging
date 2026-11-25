@@ -35,7 +35,7 @@ teardown() { rm -rf "$T"; }
   junit_begin demo
   junit_case 'a<b&"c' fail 'x < y & "z" > w'
   junit_end "$T/out.xml" || true
-  ! grep -q 'a<b' "$T/out.xml"
+  if grep -q 'a<b' "$T/out.xml"; then false; fi
   grep -q 'name="a&lt;b&amp;&quot;c"' "$T/out.xml"
   grep -q 'message="x &lt; y &amp; &quot;z&quot; &gt; w"' "$T/out.xml"
 }

@@ -57,7 +57,7 @@ teardown_file() { rm -rf "$OUT"; }
   echo stale >"$d/test-results/level3.xml"
   run "$ROOT/tests/level3-images.sh" "$d" 17
   [ "$status" -eq 1 ]
-  ! grep -q stale "$d/test-results/level3.xml"
+  if grep -q stale "$d/test-results/level3.xml"; then false; fi
   run grep -A1 'name="setup"' "$d/test-results/level3.xml"
   [[ "$output" == *"<failure"* && "$output" == *"no images dir"* ]]
 }

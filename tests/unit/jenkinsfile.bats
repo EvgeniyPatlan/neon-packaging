@@ -55,9 +55,9 @@ stage_timeouts() {
 }
 
 @test "parameters are never interpolated by Groovy into sh steps" {
-  ! jf_code | grep -E '\$\{ *(params\.)?(NEON_REPO|NEON_BRANCH|PG_MAJORS|FORCE)'
-  ! jf_code | grep -E 'sh +"'
-  ! jf_code | grep -E 'sh +"""'
+  if jf_code | grep -E '\$\{ *(params\.)?(NEON_REPO|NEON_BRANCH|PG_MAJORS|FORCE)'; then false; fi
+  if jf_code | grep -E 'sh +"'; then false; fi
+  if jf_code | grep -E 'sh +"""'; then false; fi
 }
 
 @test "parameter defaults" {
@@ -83,9 +83,9 @@ stage_timeouts() {
     jf_code | grep -Fq "$a"
   done
   jf_code | grep -Fq 'allowEmptyArchive: true'
-  ! jf_code | grep -Eq '\b(stash|unstash)\b'
+  if jf_code | grep -Eq '\b(stash|unstash)\b'; then false; fi
 }
 
 @test "BUILD_ID/BUILD_NUMBER are not overridden" {
-  ! jf_code | grep -Eq '^[[:space:]]*(BUILD_ID|BUILD_NUMBER)[[:space:]]*='
+  if jf_code | grep -Eq '^[[:space:]]*(BUILD_ID|BUILD_NUMBER)[[:space:]]*='; then false; fi
 }
