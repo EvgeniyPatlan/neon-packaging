@@ -565,3 +565,36 @@ run_stage_with() {
   [ -d "$T/deb" ]
   rm -rf "$T-outside"
 }
+
+@test "pruning refuses a file behind a symlinked parent directory" {
+  mkdir -p "$T-elsewhere"
+  touch "$T-elsewhere/old.deb"
+  ln -s "$T-elsewhere" "$T/deb"
+  stamp postgres "$T/deb/old.deb"
+  run_stage_with postgres "true"
+  [ "$status" -eq 0 ]
+  [ -e "$T-elsewhere/old.deb" ]
+  rm -rf "$T-elsewhere"
+}
+
+@test "pruning refuses a path with a .. component but allows dots in names" {
+  mkdir -p "$T/deb" "$T/other"
+  touch "$T/other/f" "$T/deb/a..b.deb"
+  stamp postgres "$T/deb/../other/f" "$T/deb/a..b.deb"
+  run_stage_with postgres "true"
+  [ "$status" -eq 0 ]
+  [ -e "$T/other/f" ]
+  [ ! -e "$T/deb/a..b.deb" ]
+}
+
+@test "a failing repo index refresh fails the stage with a clear message" {
+  mkdir -p "$T/deb" "$T/repo"
+  touch "$T/deb/old.deb"
+  stamp postgres "$T/deb/old.deb"
+  run bash -c 'source "$1/build-all.sh"; BUILDDIR="$2"; mkdir -p "$BUILDDIR/logs"
+    refresh_repo_index() { return 1; }
+    stage_postgres() { :; }; run_stage postgres newhash' _ "$ROOT" "$T"
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"refreshing the repo/ index failed"* ]]
+  [ "$(head -n1 "$T/.stamps/postgres")" = oldhash ]
+}

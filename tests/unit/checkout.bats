@@ -122,11 +122,19 @@ teardown() { rm -rf "$T"; }
 
 @test "checkout_neon falls back to the branch when the server refuses a sha fetch" {
   git() {
-    if [[ "$*" == *"fetch -q origin $NEON_HEAD" ]]; then return 1; fi
+    if [[ "$*" == *"fetch -q origin $NEON_HEAD" ]]; then touch "$T/refused"; return 1; fi
     command git "$@"
   }
   checkout_neon "$T/src" "$NEON_ORIGIN" main "$NEON_HEAD" 2>/dev/null
+  [ -e "$T/refused" ]
   [ "$NEON_SHA" = "$NEON_HEAD" ]
+}
+
+@test "fetch_commit failure message includes the git fetch errors" {
+  git init -q "$T/s"
+  run fetch_commit "$T/s" 0123456789abcdef0123456789abcdef01234567 main "$T/nowhere"
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"fetch by sha failed: "*nowhere* || "$output" == *"fetch by sha failed: "*fatal* ]]
 }
 
 @test "record_neon_ref stores both the branch name and the exact sha" {

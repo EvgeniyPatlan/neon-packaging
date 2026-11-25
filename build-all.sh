@@ -507,7 +507,7 @@ prune_stale_outputs() {
     done
     while IFS= read -r f; do
       [[ -n "$f" && -z "${keep[$f]:-}" ]] || continue
-      [[ "$f" == "$BUILDDIR"/* && "$f" != *..* && -f "$f" && ! -L "$f" ]] || continue
+      safe_to_prune "$f" || continue
       rm -f "$f"
       log_info "stage $stage: removed stale output $f"
       removed=1
@@ -515,7 +515,19 @@ prune_stale_outputs() {
   fi
   # Cheap and idempotent: also drops repo/ copies whose deb/ file is gone.
   gone="$(prune_repo_to_match "$BUILDDIR/deb" "$BUILDDIR/repo")"
-  if ((removed)) || [[ -n "$gone" ]]; then refresh_repo_index; fi
+  if ((removed)) || [[ -n "$gone" ]]; then
+    refresh_repo_index || die "stage $stage: refreshing the repo/ index failed; stale outputs were pruned, re-run the stage" 1
+  fi
+}
+
+# safe_to_prune FILE -> 0 only for a regular, non-symlink file whose real path
+# is inside BUILDDIR (no ".." component, no symlinked parent directory).
+safe_to_prune() {
+  local f="$1" real root
+  [[ "$f" == "$BUILDDIR"/* && -f "$f" && ! -L "$f" ]] || return 1
+  [[ "/$f/" != */../* ]] || return 1
+  real="$(realpath -m -- "$f")" root="$(realpath -- "$BUILDDIR")"
+  [[ "$real" == "$root"/* ]]
 }
 
 # refresh_repo_index -> regenerates repo/Packages from repo/ (apt-ftparchive

@@ -155,7 +155,7 @@ render_template() {
 # source of truth; REPODIR only mirrors it.
 prune_repo_to_match() {
   local debdir="$1" repodir="$2" f
-  [[ -d "$repodir" ]] || return 0
+  [[ -d "$repodir" && -d "$debdir" ]] || return 0
   for f in "$repodir"/*.deb; do
     [[ -e "$f" ]] || continue
     [[ -e "$debdir/${f##*/}" ]] && continue
@@ -164,12 +164,12 @@ prune_repo_to_match() {
   done
 }
 
-# refresh_local_repo DEBDIR REPODIR -> REPODIR holds exactly DEBDIR's debs,
-# plus a Packages index.
+# refresh_local_repo DEBDIR REPODIR -> copies DEBDIR's debs into REPODIR and
+# regenerates Packages. Debs only in REPODIR stay (by-hand builds keep the
+# -dev debs there); build-all.sh mirrors deb/ with prune_repo_to_match.
 refresh_local_repo() {
   local debdir="$1" repodir="$2" f
   mkdir -p "$repodir"
-  prune_repo_to_match "$debdir" "$repodir" >/dev/null
   for f in "$debdir"/*.deb; do
     [[ -e "$f" ]] && cp -f "$f" "$repodir/"
   done
@@ -269,12 +269,12 @@ checkout_neon() {
 
 # fetch_commit SRC SHA BRANCH REPO -> makes SHA available in SRC or dies.
 fetch_commit() {
-  local src="$1" want="$2" branch="$3" repo="$4"
-  git -C "$src" fetch -q origin "$want" 2>/dev/null && return 0
+  local src="$1" want="$2" branch="$3" repo="$4" err1 err2
+  err1="$(git -C "$src" fetch -q origin "$want" 2>&1)" && return 0
   # Some servers refuse a fetch by sha; the commit may still be on the branch.
-  git -C "$src" fetch -q origin "$branch" 2>/dev/null || true
+  err2="$(git -C "$src" fetch -q origin "$branch" 2>&1)" || true
   git -C "$src" cat-file -e "$want^{commit}" 2>/dev/null ||
-    die "commit $want is not available from $repo (fetch by sha failed; not on $branch)" 1
+    die "commit $want is not available from $repo (fetch by sha failed: ${err1//$'\n'/ }; fetch of $branch: ${err2:-ok}; not on $branch)" 1
 }
 
 # record_neon_ref PROPS BRANCH SHA -> NEON_REF (name asked for) and NEON_SHA

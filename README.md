@@ -193,7 +193,8 @@ stamps and resume behavior as a local run.
   if `rust-toolchain.toml` disagrees.
 - Pruning is limited to what a stage itself recorded: when a stage re-runs and succeeds, the outputs
   its previous stamp lists (debs in `build/deb`, image tarballs and tags in `build/images`) that the
-  new run did not produce are removed, and `build/repo` is then made to match `build/deb`. Files not
+  new run did not produce are removed, and `build/repo` is then made to match `build/deb` (`build-all.sh`
+  mirrors `repo/` to `deb/` when a stage re-runs; the builders' own `repo/` refresh only adds). Files not
   recorded by any stamp (debs from before stamps existed, a hand-built deb, a stage that failed
   halfway) are never touched, so a build dir that predates this behavior may still hold old versions;
   remove them by hand or use a clean build dir. Source packages and tarballs in `build/source_deb`

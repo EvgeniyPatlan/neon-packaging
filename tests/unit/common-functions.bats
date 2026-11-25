@@ -173,3 +173,22 @@ CTL
   run parse_builder_args --builddir=/tmp/b --ref_sha=notasha
   [ "$status" -eq 2 ]
 }
+
+@test "refresh_local_repo keeps debs that exist only in repo/" {
+  mkdir -p "$T/deb" "$T/repo"
+  echo a >"$T/deb/a_1_amd64.deb"
+  echo d >"$T/repo/dev-only_1_amd64.deb"
+  apt-ftparchive() { :; }
+  gzip() { :; }
+  refresh_local_repo "$T/deb" "$T/repo"
+  [ -e "$T/repo/dev-only_1_amd64.deb" ]
+  [ -e "$T/repo/a_1_amd64.deb" ]
+}
+
+@test "prune_repo_to_match does nothing when the deb dir is missing" {
+  mkdir -p "$T/repo"
+  echo d >"$T/repo/x_1_amd64.deb"
+  run prune_repo_to_match "$T/nodeb" "$T/repo"
+  [ "$status" -eq 0 ]
+  [ -e "$T/repo/x_1_amd64.deb" ]
+}
