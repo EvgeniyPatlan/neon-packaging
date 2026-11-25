@@ -1,6 +1,8 @@
 Package: neon-postgresql-@PG_MAJOR@-walredo
 Architecture: any
-Depends: neon-postgresql-@PG_MAJOR@, ${misc:Depends}, ${shlibs:Depends}
+Depends: neon-postgresql-@PG_MAJOR@ (= ${neon:PgVersion@PG_MAJOR@}),
+         ${misc:Depends},
+         ${shlibs:Depends}
 Description: Neon WAL redo support for PostgreSQL @PG_MAJOR@ (storage side)
  neon_walredo, loaded by "postgres --wal-redo" processes the pageserver
  spawns, and the neon_rmgr custom WAL resource manager, installed into
@@ -8,7 +10,8 @@ Description: Neon WAL redo support for PostgreSQL @PG_MAJOR@ (storage side)
 
 Package: neon-postgresql-@PG_MAJOR@-neon
 Architecture: any
-Depends: neon-postgresql-@PG_MAJOR@-walredo (= ${binary:Version}),
+Depends: neon-postgresql-@PG_MAJOR@ (= ${neon:PgVersion@PG_MAJOR@}),
+         neon-postgresql-@PG_MAJOR@-walredo (= ${binary:Version}),
          ${misc:Depends},
          ${shlibs:Depends}
 Description: Neon extensions for PostgreSQL @PG_MAJOR@ (compute side)

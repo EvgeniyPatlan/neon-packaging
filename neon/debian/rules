@@ -67,6 +67,16 @@ override_dh_auto_install:
 		install -m 0755 target/release/$$b $(BINDIR)/$$b; \
 	done
 
+# The per-major packages pin neon-postgresql-NN to the exact version the
+# build used; that is the version of the installed -dev package.
+override_dh_gencontrol:
+	set -e; args=""; for v in $(MAJORS); do \
+		ver=$$(dpkg-query -W -f='$${Version}' neon-postgresql-$$v-dev); \
+		test -n "$$ver"; \
+		args="$$args -Vneon:PgVersion$$v=$$ver"; \
+	done; \
+	dh_gencontrol -- $$args
+
 override_dh_installsystemd:
 	set -e; for u in $(UNITS); do \
 		dh_installsystemd -pneon-storage --no-enable --no-start --name=$$u; \
