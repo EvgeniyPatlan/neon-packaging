@@ -136,6 +136,7 @@ extensions:
     version: "1.0"
     source: {url: "file:///build/fixture/escapee.tar.gz", sha256: $sha}
     license: PostgreSQL
+    copyright: ["Copyright (c) 2026, Escapee Authors"]
     type: pgxs
     pg_majors: [17]
     control: escapee

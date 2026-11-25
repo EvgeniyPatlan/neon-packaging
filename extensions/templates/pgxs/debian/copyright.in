@@ -3,7 +3,7 @@ Upstream-Name: @NAME@
 Source: @SOURCE_URL@
 
 Files: *
-Copyright: the @NAME@ authors (see the upstream sources in the orig tarball)
+Copyright: @COPYRIGHT@
 License: @LICENSE@
 
 Files: debian/*

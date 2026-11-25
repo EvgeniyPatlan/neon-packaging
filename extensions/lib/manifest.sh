@@ -56,11 +56,18 @@ def src_probs($p):
     [ (if (.url | httpsurl) then empty else "\($p).url: must be an https:// URL without whitespace or $" end),
       (if (.sha256 | sha) then empty else "\($p).sha256: must be 64 lowercase hex chars" end) ]
   end;
+# copyright: the upstream holder lines, verbatim (DEP-5 Copyright field), no e-mail addresses
+def copyright_probs($p):
+  if type != "array" or length == 0 then ["\($p): must be a non-empty list of holder lines"]
+  else [ .[] | if (isstr and length > 0 and (test("[\\r\\n]") | not)) | not
+               then "\($p): every line must be a non-empty single-line string (got \(tojson))"
+               elif test("@") then "\($p): no e-mail addresses (got \(tojson))"
+               else empty end ] end;
 def patch_probs($n):
   if type != "array" then ["patches: must be a list"]
   else [ .[] | select((isstr and (test("^compute/patches/[^/]+\\.patch$") or test("^overrides/\($n)/patches/[^/]+\\.patch$"))) | not)
          | "patches: \(tojson) must be compute/patches/*.patch or overrides/\($n)/patches/*.patch" ] end;
-def known: ["version","source","extra_sources","type","license","pg_majors","per_major","package","control",
+def known: ["version","source","extra_sources","type","license","copyright","pg_majors","per_major","package","control",
             "must_have","trusted","release","make_args","build_depends","runtime_depends",
             "depends","patches","test"];
 if (.extensions | type) != "object" then "<top>: extensions must be a map"
@@ -83,6 +90,8 @@ else
         (if ($e | has("license") | not) then "license: required"
          elif ($e.license | isstr) and ($lic | index($e.license)) != null then empty
          else "license: \($e.license | tojson) has no text in extensions/templates/licenses (one of \($lic | join(" ")))" end),
+        (if ($e | has("copyright") | not) then "copyright: required (upstream holder lines)"
+         else ($e.copyright | copyright_probs("copyright")[]) end),
         (if $e.type == "pgxs" then empty
          elif ($e | has("type")) then "type: \($e.type | tojson) not supported yet (only pgxs)"
          else "type: required" end),
@@ -97,8 +106,9 @@ else
                | (if ($pgm | index($k)) and (($e.pg_majors // []) | map(tostring) | index($k)) then empty
                   else "per_major.\($k): not in pg_majors" end),
                  (if ($v | type) != "object" then "per_major.\($k): must be a map"
-                  else ($v | keys[] | select(. as $f | ["version","source","patches"] | index($f) | not)
-                        | "per_major.\($k).\(.): not allowed (version, source, patches only)"),
+                  else ($v | keys[] | select(. as $f | ["version","source","patches","copyright"] | index($f) | not)
+                        | "per_major.\($k).\(.): not allowed (version, source, patches, copyright only)"),
+                       (if ($v | has("copyright")) then ($v.copyright | copyright_probs("per_major.\($k).copyright")[]) else empty end),
                        (if ($v | has("version")) and ($v.version | isstr and test("^[0-9][A-Za-z0-9.+~]*$") | not)
                         then "per_major.\($k).version: invalid" else empty end),
                        (if ($v | has("source")) then ($v.source | src_probs("per_major.\($k).source")[]) else empty end),

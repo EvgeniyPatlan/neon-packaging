@@ -6,10 +6,12 @@
 #   source         {url, sha256}; sha256 is of the downloaded file
 #   extra_sources  [{url, sha256, dest}]; dest is relative to the source root
 #   type           pgxs (only supported type)
+#   copyright      upstream holder lines, verbatim from the LICENSE/COPYRIGHT file at this
+#                  version (no e-mail addresses); per_major may override them
 #   license        short license name of the upstream sources at this version; must have a
 #                  DEP-5 text in extensions/templates/licenses/ (rendered into debian/copyright)
 #   pg_majors      subset of PG_MAJORS (common/versions.sh)
-#   per_major      {NN: {version?, source?, patches?}} deep-merged for major NN
+#   per_major      {NN: {version?, source?, patches?, copyright?}} deep-merged for major NN
 #   package        default: name lowercased, _ -> -
 #   control        extension control name, or null (then test.skip_create is required)
 #   must_have      default false
@@ -34,6 +36,9 @@ extensions:
         sha256: 10218d05dc02299562252a9484775178b14a1d8edb92a2d1672ef488530f7778
         dest: sql/vector--0.7.4.sql
     license: PostgreSQL
+    copyright:
+      - "Portions Copyright (c) 1996-2024, PostgreSQL Global Development Group"
+      - "Portions Copyright (c) 1994, The Regents of the University of California"
     type: pgxs
     pg_majors: [14, 15, 16, 17]
     control: vector
@@ -51,21 +56,37 @@ extensions:
       url: https://github.com/ossc-db/pg_hint_plan/archive/refs/tags/REL17_1_7_0.tar.gz
       sha256: 06dd306328c67a4248f48403c50444f30959fb61ebe963248dbc2afb396fe600
     license: BSD-3-Clause
+    copyright:
+      - "Copyright (c) 2012-2024, NIPPON TELEGRAPH AND TELEPHONE CORPORATION"
+      - "Portions Copyright (c) 1996-2024, PostgreSQL Global Development Group"
+      - "Portions Copyright (c) 1994, The Regents of the University of California"
     type: pgxs
     pg_majors: [14, 15, 16, 17]
     # Upstream's test-only patches (pg_hint_plan_v16/v17.patch) are deliberately not applied.
     per_major:
       14:
+        copyright:
+          - "Copyright (c) 2012-2023, NIPPON TELEGRAPH AND TELEPHONE CORPORATION"
+          - "Portions Copyright (c) 1996-2020, PostgreSQL Global Development Group"
+          - "Portions Copyright (c) 1994, The Regents of the University of California"
         version: "1.4.1"
         source:
           url: https://github.com/ossc-db/pg_hint_plan/archive/refs/tags/REL14_1_4_1.tar.gz
           sha256: c3501becf70ead27f70626bce80ea401ceac6a77e2083ee5f3ff1f1444ec1ad1
       15:
+        copyright:
+          - "Copyright (c) 2012-2023, NIPPON TELEGRAPH AND TELEPHONE CORPORATION"
+          - "Portions Copyright (c) 1996-2023, PostgreSQL Global Development Group"
+          - "Portions Copyright (c) 1994, The Regents of the University of California"
         version: "1.5.0"
         source:
           url: https://github.com/ossc-db/pg_hint_plan/archive/refs/tags/REL15_1_5_0.tar.gz
           sha256: 564cbbf4820973ffece63fbf76e3c0af62c4ab23543142c7caaa682bc48918be
       16:
+        copyright:
+          - "Copyright (c) 2012-2023, NIPPON TELEGRAPH AND TELEPHONE CORPORATION"
+          - "Portions Copyright (c) 1996-2023, PostgreSQL Global Development Group"
+          - "Portions Copyright (c) 1994, The Regents of the University of California"
         version: "1.6.0"
         source:
           url: https://github.com/ossc-db/pg_hint_plan/archive/refs/tags/REL16_1_6_0.tar.gz
@@ -84,6 +105,10 @@ extensions:
       url: https://github.com/knizhnik/online_advisor/archive/refs/tags/1.0.tar.gz
       sha256: 37dcadf8f7cc8d6cc1f8831276ee245b44f1b0274f09e511e47a67738ba9ed0f
     license: PostgreSQL
+    copyright:
+      - "Portions Copyright (c) 2015-2020, Postgres Professional"
+      - "Portions Copyright (c) 1996-2017, PostgreSQL Global Development Group"
+      - "Portions Copyright (c) 1994, The Regents of the University of California"
     type: pgxs
     # Upstream builds it for v17 only.
     pg_majors: [17]
@@ -97,6 +122,8 @@ extensions:
       url: https://github.com/michelp/pgjwt/archive/f3d82fd30151e754e19ce5d6a06c71c20689ce3d.tar.gz
       sha256: dae8ed99eebb7593b43013f6532d772b12dfecd55548d2673f2dfd0163f6d2b9
     license: MIT
+    copyright:
+      - "Copyright (c) 2016 Michel Pelletier"
     type: pgxs
     pg_majors: [14, 15, 16, 17]
     # Pure SQL; its control requires pgcrypto, a contrib in neon-postgresql-NN.
@@ -109,6 +136,9 @@ extensions:
       url: https://github.com/HypoPG/hypopg/archive/refs/tags/1.4.1.tar.gz
       sha256: 9afe6357fd389d8d33fad81703038ce520b09275ec00153c6c89282bcdedd6bc
     license: PostgreSQL
+    copyright:
+      - "Portions Copyright (c) 2015-2024, PostgreSQL GLobal Development Group"
+      - "Portions Copyright (c) 1994, The Regents of the University of California"
     type: pgxs
     pg_majors: [14, 15, 16, 17]
     control: hypopg
@@ -120,6 +150,8 @@ extensions:
       url: https://github.com/iCyberon/pg_hashids/archive/refs/tags/v1.2.1.tar.gz
       sha256: 74576b992d9277c92196dd8d816baa2cc2d8046fe102f3dcd7f3c3febed6822a
     license: MIT
+    copyright:
+      - "Copyright (c) 2013 Magnus Persson"
     type: pgxs
     pg_majors: [14, 15, 16, 17]
     control: pg_hashids
@@ -133,6 +165,10 @@ extensions:
       url: https://github.com/postgrespro/rum/archive/cb1edffc57736cd2a4455f8d0feab0d69928da25.tar.gz
       sha256: 65e0a752e99f4c3226400c9b899f997049e93503db8bf5c8072efa136d32fd83
     license: PostgreSQL
+    copyright:
+      - "Portions Copyright (c) 2015-2019, Postgres Professional"
+      - "Portions Copyright (c) 1996-2017, PostgreSQL Global Development Group"
+      - "Portions Copyright (c) 1994, The Regents of the University of California"
     type: pgxs
     pg_majors: [14, 15, 16, 17]
     control: rum
@@ -148,6 +184,8 @@ extensions:
       url: https://github.com/theory/pgtap/archive/refs/tags/v1.3.3.tar.gz
       sha256: 325ea79d0d2515bce96bce43f6823dcd3effbd6c54cb2a4d6c2384fffa3a14c7
     license: PostgreSQL
+    copyright:
+      - "Copyright (c) 2008-2023 David E. Wheeler. Some rights reserved."
     type: pgxs
     pg_majors: [14, 15, 16, 17]
     control: pgtap
@@ -161,6 +199,10 @@ extensions:
       url: https://github.com/RhodiumToad/ip4r/archive/refs/tags/2.4.2.tar.gz
       sha256: 0f7b1f159974f49a47842a8ab6751aecca1ed1142b6d5e38d81b064b2ead1b4b
     license: PostgreSQL
+    copyright:
+      - "Copyright (c) 2004-2019, Andrew Gierth"
+      - "Copyright (c) 2003, Steve Atkins"
+      - "Copyright (c) 2000-2003, PostgreSQL Global Development Group"
     type: pgxs
     pg_majors: [14, 15, 16, 17]
     control: ip4r
@@ -172,6 +214,8 @@ extensions:
       url: https://github.com/dimitri/prefix/archive/refs/tags/v1.2.10.tar.gz
       sha256: 4342f251432a5f6fb05b8597139d3ccde8dcf87e8ca1498e7ee931ca057a8575
     license: PostgreSQL
+    copyright:
+      - "Copyright (c) 2008-2017, The PostgreSQL Global Development Group"
     type: pgxs
     pg_majors: [14, 15, 16, 17]
     control: prefix
@@ -183,6 +227,8 @@ extensions:
       url: https://github.com/citusdata/postgresql-hll/archive/refs/tags/v2.18.tar.gz
       sha256: e2f55a6f4c4ab95ee4f1b4a2b73280258c5136b161fe9d059559556079694f0e
     license: Apache-2.0
+    copyright:
+      - "Copyright 2013 Aggregate Knowledge, Inc."
     type: pgxs
     pg_majors: [14, 15, 16, 17]
     control: hll
@@ -196,6 +242,8 @@ extensions:
       url: https://github.com/okbob/plpgsql_check/archive/refs/tags/v2.7.11.tar.gz
       sha256: 208933f8dbe8e0d2628eb3851e9f52e6892b8e280c63700c0f1ce7883625d172
     license: MIT
+    copyright:
+      - "Copyright (c) Pavel Stehule"
     type: pgxs
     pg_majors: [14, 15, 16, 17]
     control: plpgsql_check
@@ -210,6 +258,8 @@ extensions:
       url: https://github.com/citusdata/pg_cron/archive/refs/tags/v1.6.4.tar.gz
       sha256: 52d1850ee7beb85a4cb7185731ef4e5a90d1de216709d8988324b0d02e76af61
     license: PostgreSQL
+    copyright:
+      - "Copyright (c) 2015, Citus Data"
     type: pgxs
     pg_majors: [14, 15, 16, 17]
     control: pg_cron
@@ -227,6 +277,8 @@ extensions:
       url: https://github.com/fboulnois/pg_uuidv7/archive/refs/tags/v1.6.0.tar.gz
       sha256: 0fa6c710929d003f6ce276a7de7a864e9d1667b2d78be3dc2c07f2409eb55867
     license: MPL-2.0
+    copyright:
+      - "fboulnois (upstream maintainer; the sources carry no copyright line)"
     type: pgxs
     pg_majors: [14, 15, 16, 17]
     control: pg_uuidv7
@@ -238,6 +290,8 @@ extensions:
       url: https://github.com/ChenHuajun/pg_roaringbitmap/archive/refs/tags/v0.5.4.tar.gz
       sha256: b75201efcb1c2d1b014ec4ae6a22769cc7a224e6e406a587f5784a37b6b5a2aa
     license: Apache-2.0
+    copyright:
+      - "Chen Huajun (upstream maintainer; the sources carry no copyright line)"
     type: pgxs
     pg_majors: [14, 15, 16, 17]
     control: roaringbitmap
@@ -250,20 +304,28 @@ extensions:
       url: https://github.com/theory/pg-semver/archive/refs/tags/v0.40.0.tar.gz
       sha256: 3e50bcc29a0e2e481e7b6d2bc937cadc5f5869f55d983b5a1aafeb49f5425cfc
     license: PostgreSQL
+    copyright:
+      - "Copyright (c) 2010-2024 The pg-semver Maintainers: David E. Wheeler, Sam Vilain, Tom Davis, and Xavier Caron."
     type: pgxs
     pg_majors: [14, 15, 16, 17]
     per_major:
       14:
+        copyright:
+          - "Copyright (c) 2010-2022 The pg-semver Maintainers: David E. Wheeler, Sam Vilain, Tom Davis, and Xavier Caron."
         version: "0.32.1"
         source:
           url: https://github.com/theory/pg-semver/archive/refs/tags/v0.32.1.tar.gz
           sha256: fbdaf7512026d62eec03fad8687c15ed509b6ba395bff140acd63d2e4fbe25d7
       15:
+        copyright:
+          - "Copyright (c) 2010-2022 The pg-semver Maintainers: David E. Wheeler, Sam Vilain, Tom Davis, and Xavier Caron."
         version: "0.32.1"
         source:
           url: https://github.com/theory/pg-semver/archive/refs/tags/v0.32.1.tar.gz
           sha256: fbdaf7512026d62eec03fad8687c15ed509b6ba395bff140acd63d2e4fbe25d7
       16:
+        copyright:
+          - "Copyright (c) 2010-2022 The pg-semver Maintainers: David E. Wheeler, Sam Vilain, Tom Davis, and Xavier Caron."
         version: "0.32.1"
         source:
           url: https://github.com/theory/pg-semver/archive/refs/tags/v0.32.1.tar.gz
@@ -277,6 +339,9 @@ extensions:
       url: https://github.com/df7cb/postgresql-unit/archive/refs/tags/7.9.tar.gz
       sha256: e46de6245dcc8b2c2ecf29873dbd43b2b346773f31dd5ce4b8315895a052b456
     license: GPL-3+
+    copyright:
+      - "Copyright (C) 2016-2023 Christoph Berg"
+      - "Copyright (C) 1996-2022 Free Software Foundation, Inc. (definitions.units)"
     type: pgxs
     pg_majors: [14, 15, 16, 17]
     # neon-postgresql-NN-unit, as Debian's postgresql-NN-unit
@@ -293,6 +358,8 @@ extensions:
       url: https://github.com/eulerto/wal2json/archive/refs/tags/wal2json_2_6.tar.gz
       sha256: 18b4bdec28c74a8fc98a11c72de38378a760327ef8e5e42e975b0029eb96ba0d
     license: BSD-3-Clause
+    copyright:
+      - "Copyright (c) 2013-2024, Euler Taveira de Oliveira"
     type: pgxs
     pg_majors: [14, 15, 16, 17]
     control: null
@@ -306,6 +373,9 @@ extensions:
       url: https://github.com/sraoss/pg_ivm/archive/refs/tags/v1.9.tar.gz
       sha256: 59e15722939f274650abf637f315dd723c87073496ca77236b044cb205270d8b
     license: PostgreSQL
+    copyright:
+      - "Portions Copyright (c) 1996-2022, PostgreSQL Global Development Group"
+      - "Portions Copyright (c) 2022, IVM Development Group"
     type: pgxs
     pg_majors: [14, 15, 16, 17]
     control: pg_ivm
@@ -317,6 +387,9 @@ extensions:
       url: https://github.com/pgpartman/pg_partman/archive/refs/tags/v5.1.0.tar.gz
       sha256: 3e3a27d7ff827295d5c55ef72f07a49062d6204b3cb0b9a048645d6db9f3cb9f
     license: PostgreSQL
+    copyright:
+      - "Copyright (c) 2017 OmniTI, Inc."
+      - "Copyright (c) 2018-2024 Crunchy Data Solutions, Inc."
     type: pgxs
     pg_majors: [14, 15, 16, 17]
     control: pg_partman
@@ -333,6 +406,10 @@ extensions:
       url: https://github.com/reorg/pg_repack/archive/refs/tags/ver_1.5.2.tar.gz
       sha256: 4516cad42251ed3ad53ff619733004db47d5755acac83f75924cd94d1c4fb681
     license: BSD-3-Clause
+    copyright:
+      - "Portions Copyright (c) 2008-2011, NIPPON TELEGRAPH AND TELEPHONE CORPORATION"
+      - "Portions Copyright (c) 2011, Itagaki Takahiro"
+      - "Portions Copyright (c) 2012-2020, The Reorg Development Team"
     type: pgxs
     pg_majors: [14, 15, 16, 17]
     # Also installs the pg_repack client into /opt/neon/vNN/bin. Upstream's
@@ -350,6 +427,8 @@ extensions:
       url: https://github.com/pgaudit/pgaudit/archive/refs/tags/17.1.tar.gz
       sha256: 9c5f37504d393486cc75d2ced83f75f5899be64fa85f689d6babb833b4361e6c
     license: PostgreSQL
+    copyright:
+      - "Copyright is novated to the PostgreSQL Global Development Group."
     type: pgxs
     pg_majors: [14, 15, 16, 17]
     # The patches are functional: no audit logging in parallel workers.
@@ -399,6 +478,11 @@ extensions:
       url: https://github.com/fmbiete/pgauditlogtofile/archive/refs/tags/v1.6.4.tar.gz
       sha256: ef801eb09c26aaa935c0dabd92c81eb9ebe338930daa9674d420a280c6bc2d70
     license: PostgreSQL
+    copyright:
+      - "Portions Copyright (c) 2021-2024 Francisco Miguel Biete Banon"
+      - "Copyright (c) 2014, 2ndQuadrant Ltd."
+      - "Portions Copyright (c) 1996-2021, The PostgreSQL Global Development Group"
+      - "Portions Copyright (c) 1994, The Regents of the University of California"
     type: pgxs
     pg_majors: [14, 15, 16, 17]
     control: pgauditlogtofile

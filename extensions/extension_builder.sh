@@ -100,6 +100,11 @@ load_entry() {
   [[ -n "$LICENSE" ]] || ext_die "license is required (one of: $(find "$LICENSE_DIR" -mindepth 1 -maxdepth 1 -type f -printf '%f ' | sort))"
   [[ "$LICENSE" =~ ^[A-Za-z0-9][A-Za-z0-9.+-]*$ && -f "$LICENSE_DIR/$LICENSE" ]] ||
     ext_die "license '$LICENSE' has no text in $LICENSE_DIR"
+  [[ "$(entry_field '.copyright | if type == "array" then length else 0 end')" -gt 0 ]] ||
+    ext_die "copyright is required: a non-empty list of the upstream holder lines"
+  while IFS= read -r d; do
+    [[ -n "$d" && "$d" != *@* ]] || ext_die "invalid copyright line '$d' (non-empty, no e-mail addresses)"
+  done < <(entry_field '.copyright[] | tostring | gsub("[\r\n]"; " ")')
   [[ -z "$CONTROL" || "$CONTROL" =~ ^[A-Za-z0-9_-]+$ ]] || ext_die "invalid control name '$CONTROL'"
   if [[ "$TRUSTED" == true && -z "$CONTROL" ]]; then ext_die "trusted needs a control name"; fi
   # make_args lands verbatim in a make recipe: no shell or make metacharacters.
@@ -280,6 +285,16 @@ append_license_texts() {
   done
 }
 
+# fill_copyright_holders FILE -> replaces the "Copyright: @COPYRIGHT@" line
+# with the entry's holder lines (first on the field line, the rest indented)
+fill_copyright_holders() {
+  local f="$1" lines
+  lines="$(entry_field '.copyright | to_entries[] | (if .key == 0 then "Copyright: " else "           " end) + .value')"
+  # ENVIRON, not -v: -v would interpret backslashes in the holder lines
+  HOLDERS="$lines" awk '$0 == "Copyright: @COPYRIGHT@" { print ENVIRON["HOLDERS"]; next } { print }' "$f" >"$f.new"
+  mv -f "$f.new" "$f"
+}
+
 # render_debian DEST -> the debian/ tree for this entry merged into DEST
 render_debian() {
   local dest="$1" tmp build_deps="" ext_deps="" runtime_deps="" d
@@ -304,6 +319,7 @@ render_debian() {
   cat -s "$tmp/control.in" >"$tmp/control"
   rm -f "$tmp/control.in"
   mv "$tmp/copyright.in" "$tmp/copyright"
+  fill_copyright_holders "$tmp/copyright"
   append_license_texts "$tmp/copyright"
   mv "$tmp/lintian-overrides.in" "$tmp/$PRODUCT.lintian-overrides"
   printf 'opt/neon/v%s\n' "$PG_MAJOR" >"$tmp/$PRODUCT.install"

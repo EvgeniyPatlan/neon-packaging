@@ -39,6 +39,7 @@ extensions:
     control: ext
     trusted: true
     license: PostgreSQL
+    copyright: ["Copyright (c) 2001, First Holder", "Portions Copyright (c) 2002, Second Holder"]
     make_args: 'OPTFLAGS=""'
     patches:
       - compute/patches/b.patch
@@ -53,6 +54,7 @@ extensions:
     control: b
     trusted: false
     license: MIT
+    copyright: ["Copyright (c) 2016 B Author"]
     depends: [a]
     runtime_depends: [python3]
     build_depends: [libfoo-dev]
@@ -64,6 +66,7 @@ extensions:
     control: ext
     trusted: false
     license: GPL-3+
+    copyright: ["Copyright (C) 2016 C Author"]
 YAML
   export EXT_MANIFEST="$T/m.yaml" EXT_OVERRIDES_DIR="$T/ov"
   W="$T/w"
@@ -315,6 +318,28 @@ copyright_stanzas() { awk 'BEGIN { RS = "" } /^License: / { split($0, l, "\n"); 
   [ "$(copyright_stanzas "$c" | paste -sd,)" = "MIT,PostgreSQL" ]
   grep -q '^ Permission is hereby granted, free of charge' "$c"
   diff <(awk 'BEGIN { RS = "" } /^License: MIT\n/' "$c" | tail -n +2) "$ROOT/extensions/templates/licenses/MIT"
+}
+
+@test "copyright: Files: * carries the entry's holder lines as a DEP-5 continued field" {
+  render a
+  c="$T/debian/copyright"
+  [ "$(awk 'BEGIN { RS = "" } /^Files: \*\n/' "$c")" = "$(printf '%s\n' 'Files: *' \
+    'Copyright: Copyright (c) 2001, First Holder' \
+    '           Portions Copyright (c) 2002, Second Holder' 'License: PostgreSQL')" ]
+  run grep -c 'authors (see' "$c"
+  [ "$output" = 0 ]
+  [ "$(grep -c '@[A-Z_]*@' "$c")" -eq 0 ]
+}
+
+@test "copyright: missing or empty dies naming it" {
+  sed -i '0,/    copyright: /{/    copyright: /d}' "$T/m.yaml"
+  run build a --get_sources=1
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"copyright"* ]]
+  sed -i 's/    copyright: \["Copyright (c) 2016 B Author"\]/    copyright: []/' "$T/m.yaml"
+  run build b --get_sources=1
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"copyright"* ]]
 }
 
 @test "license: missing or without a text dies naming it" {

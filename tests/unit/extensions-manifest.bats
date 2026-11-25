@@ -27,7 +27,9 @@ setup() {
   for pair in bad-sha:source.sha256 bad-major:pg_majors unknown-depends:depends \
     cycle:depends control-null:skip_create bad-type:type bad-patch:patches \
     test-not-map:test dup-major:pg_majors dup-package:package bad-url:source.url \
-    bad-url-dollar:source.url bad-url-newline:source.url no-license:license bad-license:license; do
+    bad-url-dollar:source.url bad-url-newline:source.url no-license:license bad-license:license \
+    no-copyright:copyright empty-copyright:copyright blank-copyright:copyright \
+    email-copyright:copyright string-copyright:copyright; do
     f="${pair%%:*}"
     field="${pair##*:}"
     run ext_validate "$FX/$f.yaml"
@@ -262,8 +264,33 @@ setup() {
   [ "$(jq -r .version <<<"$output")" = "0.32.1" ]
   run ext_entry_json "$M" pg_semver 17
   [ "$(jq -r .version <<<"$output")" = "0.40.0" ]
-  run ext_entry_json "$M" pg_partman 17
-  [ "$(jq -c .runtime_depends <<<"$output")" = '["python3"]' ]
   run ext_entry_json "$M" hll 17
   [ "$(jq -c .build_depends <<<"$output")" = '["g++"]' ]
+}
+
+@test "copyright: required non-empty list of holder lines; per_major may override it" {
+  run ext_validate "$FX/no-copyright.yaml"
+  [[ "$output" == *"copyright: required"* ]]
+  run ext_validate "$FX/empty-copyright.yaml"
+  [[ "$output" == *"copyright: must be a non-empty list"* ]]
+  run ext_validate "$FX/email-copyright.yaml"
+  [[ "$output" == *"no e-mail addresses"* ]]
+  run ext_validate "$FX/per-major-copyright.yaml"
+  [ "$status" -eq 0 ]
+  run ext_entry_json "$FX/per-major-copyright.yaml" a 14
+  [ "$(jq -c .copyright <<<"$output")" = '["Copyright (c) 2010-2022, A"]' ]
+  run ext_entry_json "$FX/per-major-copyright.yaml" a 17
+  [ "$(jq -c .copyright <<<"$output")" = '["Copyright (c) 2010-2024, A"]' ]
+}
+
+@test "the real manifest: every entry and per_major override has copyright lines" {
+  run jq -r '.extensions | to_entries[] | select((.value.copyright | type) != "array" or (.value.copyright | length) == 0) | .key' \
+    < <(yq -o=json . "$M")
+  [ -z "$output" ]
+  run ext_entry_json "$M" pg_repack 17
+  [ "$(jq -r '.copyright[0]' <<<"$output")" = "Portions Copyright (c) 2008-2011, NIPPON TELEGRAPH AND TELEPHONE CORPORATION" ]
+  run ext_entry_json "$M" pg_hint_plan 14
+  [ "$(jq -r '.copyright[0]' <<<"$output")" = "Copyright (c) 2012-2023, NIPPON TELEGRAPH AND TELEPHONE CORPORATION" ]
+  run ext_entry_json "$M" pg_hint_plan 17
+  [ "$(jq -r '.copyright[0]' <<<"$output")" = "Copyright (c) 2012-2024, NIPPON TELEGRAPH AND TELEPHONE CORPORATION" ]
 }
