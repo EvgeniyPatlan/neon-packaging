@@ -162,3 +162,12 @@ install_build_deps() {
   local src="$1"
   mk-build-deps -i -r -t 'apt-get -y --no-install-recommends' "$src/debian/control"
 }
+
+# Echoes the builder image tag derived from its inputs. Paths are resolved
+# relative to the repo root (the parent of this file's directory).
+builder_image_tag() {
+  local root hash
+  root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+  hash="$(inputs_hash "$root/docker/builder/Dockerfile" "$root/common/versions.sh")"
+  printf 'neon-builder:trixie-%s\n' "${hash:0:12}"
+}
