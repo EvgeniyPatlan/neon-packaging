@@ -457,12 +457,13 @@ stage_test_l2() {
 # image_artifacts -> the image tarballs and tag files level 3 loads; a
 # placeholder when there are none, so building them later changes the hash.
 image_artifacts() {
-  local f any=0
+  local f any=0 version
+  version="$(current_image_version "$BUILDDIR" 2>/dev/null)" || version=missing
   while IFS= read -r f; do
     any=1
     echo "$f"
     [[ ! -f "${f%.tar.zst}.tag" ]] || echo "${f%.tar.zst}.tag"
-  done < <(image_files "$BUILDDIR" "$EFFECTIVE_MAJORS")
+  done < <(image_files "$BUILDDIR" "$EFFECTIVE_MAJORS" "$version")
   ((any)) || echo "missing:images"
 }
 

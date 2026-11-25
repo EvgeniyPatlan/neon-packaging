@@ -34,27 +34,59 @@ docker_level2() {
     --entrypoint /tests/lib/level2-container.sh "$DEBIAN_IMAGE"
 }
 
-main() {
-  BUILDDIR="${1:-}"
-  [[ "$BUILDDIR" == /* ]] || die "usage: level2-stack.sh ABSOLUTE_BUILDDIR [PG_MAJORS]" 2
-  [[ -d "$BUILDDIR/repo" ]] || die "no repo dir in $BUILDDIR" 1
+# preconditions -> inputs of the run; sets REPO_DIR and MAJORS
+preconditions() {
+  [[ -d "$BUILDDIR/repo" ]] || { echo "no repo dir in $BUILDDIR"; return 1; }
   # resolved, so a symlinked repo/ still bind-mounts
   REPO_DIR="$(cd "$BUILDDIR/repo" && pwd -P)"
-  compgen -G "$REPO_DIR/*.deb" >/dev/null || die "no debs in $REPO_DIR" 1
-  [[ -f "$REPO_DIR/Packages" ]] || die "$REPO_DIR/Packages missing (not an apt repo)" 1
-  MAJORS="$(normalize_majors "${2:-$(discover_majors)}")" || die "bad PG_MAJORS: ${2:-}" 2
+  compgen -G "$REPO_DIR/*.deb" >/dev/null || { echo "no debs in $REPO_DIR"; return 1; }
+  [[ -f "$REPO_DIR/Packages" ]] || { echo "$REPO_DIR/Packages missing (not an apt repo)"; return 1; }
+  MAJORS="$(normalize_majors "${MAJORS_ARG:-$(discover_majors)}")" || { echo "bad or no PG_MAJORS: ${MAJORS_ARG:-}"; return 1; }
+}
+
+# write_xml -> idempotent; the XML is written on every exit once main started
+write_xml() {
+  ((XML_WRITTEN)) && return 0
+  XML_WRITTEN=1
+  junit_end "$BUILDDIR/test-results/level2.xml"
+}
+
+on_exit() {
+  local rc=$?
+  trap - EXIT
+  write_xml || rc=1
+  rm -rf "$LOG_DIR"
+  exit "$rc"
+}
+
+main() {
+  BUILDDIR="${1:-}"
+  MAJORS_ARG="${2:-}"
+  [[ "$BUILDDIR" == /* ]] || die "usage: level2-stack.sh ABSOLUTE_BUILDDIR [PG_MAJORS]" 2
   OUT_LOGS="$BUILDDIR/logs/level2"
+  # a stale XML must never survive a run, whatever happens next
+  rm -f "$BUILDDIR/test-results/level2.xml"
+  mkdir -p "$BUILDDIR/test-results"
+  LOG_DIR="$(mktemp -d "${TMPDIR:-/tmp}/level2.XXXXXX")"
+  XML_WRITTEN=0
+  trap on_exit EXIT
+  junit_begin level2
+  local msg
+  # not in $(...): it sets REPO_DIR and MAJORS
+  if ! preconditions >"$LOG_DIR/setup.out" 2>&1; then
+    msg="$(cat "$LOG_DIR/setup.out")"
+    junit_case setup fail "$msg"
+    log_error "level2: setup failed: $msg"
+    exit 1
+  fi
   rm -rf "$OUT_LOGS"
   mkdir -p "$OUT_LOGS"
-  LOG_DIR="$(mktemp -d "${TMPDIR:-/tmp}/level2.XXXXXX")"
-  trap 'rm -rf "$LOG_DIR"' EXIT
-  junit_begin level2
 
   log_info "level2: neon_local stack for pg $MAJORS"
   run_group stack "$(expected_cases "$MAJORS")" docker_level2
 
   local rc=0
-  junit_end "$BUILDDIR/test-results/level2.xml" || rc=1
+  write_xml || rc=1
   log_info "level2: $JUNIT_TESTS cases, $JUNIT_FAILURES failed, $JUNIT_SKIPPED skipped -> $BUILDDIR/test-results/level2.xml"
   if ((rc)); then
     cp "$LOG_DIR/stack.log" "$OUT_LOGS/container.log"

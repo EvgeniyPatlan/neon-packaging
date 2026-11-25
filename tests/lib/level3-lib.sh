@@ -45,16 +45,23 @@ image_tag_version() {
   echo "${line##*:}"
 }
 
-# image_files BUILDDIR MAJORS -> image tarballs to load: neon and each
-# compute-node-vNN (missing ones are simply not listed)
+# image_files BUILDDIR MAJORS VERSION -> the image tarballs of exactly
+# this version to load: neon and each compute-node-vNN (missing ones are
+# simply not listed; older versions in images/ are ignored)
 image_files() {
-  local nn f
-  shopt -s nullglob
-  for f in "$1"/images/neon_*.tar.zst; do echo "$f"; done
+  local nn f="$1/images"
+  [[ ! -f "$f/neon_$3.tar.zst" ]] || echo "$f/neon_$3.tar.zst"
   for nn in $2; do
-    for f in "$1/images/compute-node-v$nn"_*.tar.zst; do echo "$f"; done
+    [[ ! -f "$f/compute-node-v${nn}_$3.tar.zst" ]] || echo "$f/compute-node-v${nn}_$3.tar.zst"
   done
-  shopt -u nullglob
+}
+
+# current_image_version BUILDDIR -> neon VERSION of the current build, epoch
+# stripped, as stage_images tags its images
+current_image_version() {
+  local v
+  v="$(prop_get "$1/neon.properties" VERSION)" || return 1
+  echo "${v#1:}"
 }
 
 # strip_third_party_preloads COMPOSE_DIR -> adapts a copy of upstream's

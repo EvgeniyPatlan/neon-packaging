@@ -60,7 +60,7 @@ compose() {
   docker run --rm --init \
     -v "$DOCKER_SOCK:/var/run/docker.sock" -v "$COMPOSE_DIR:$COMPOSE_DIR" -w "$COMPOSE_DIR" \
     --user "$(id -u):$(id -g)" --group-add "$(stat -c %g "$DOCKER_SOCK")" -e HOME=/tmp \
-    -e "REPOSITORY=$IMAGE_PREFIX" -e "TAG=$IMAGE_TAG" -e "PG_VERSION=$CUR_MAJOR" \
+    -e L3_MINIO_IMAGE -e L3_MC_IMAGE -e L3_POSTGRES_IMAGE -e "REPOSITORY=$IMAGE_PREFIX" -e "TAG=$IMAGE_TAG" -e "PG_VERSION=$CUR_MAJOR" \
     -e "COMPOSE_PROJECT_NAME=$(compose_project "$CUR_MAJOR")" \
     "$TOOLS_IMAGE" docker compose -f docker-compose.yml -f minio-override.yml "$@"
 }
@@ -86,15 +86,18 @@ load_images() {
   done
 }
 
-# resolve_images -> IMAGE_TAG from images/neon_*.tag, IMAGE_FILES; fails
-# when neon or a requested compute-node image is missing
+# resolve_images -> IMAGE_TAG (the current build's neon version, as
+# stage_images tags it) and IMAGE_FILES; fails when neon or a requested
+# compute-node image of that version is missing. Older tarballs left in
+# images/ are never used.
 resolve_images() {
   local tagfile nn
-  tagfile="$(find "$BUILDDIR/images" -maxdepth 1 -name 'neon_*.tag' 2>/dev/null | sort | tail -n1)"
-  [[ -n "$tagfile" ]] || { echo "no images/neon_*.tag in $BUILDDIR"; return 1; }
-  IMAGE_TAG="$(image_tag_version "$tagfile")"
+  IMAGE_TAG="$(current_image_version "$BUILDDIR")" ||
+    { echo "no VERSION in $BUILDDIR/neon.properties"; return 1; }
+  tagfile="$BUILDDIR/images/neon_$IMAGE_TAG.tag"
+  [[ -f "$tagfile" ]] || { echo "missing $tagfile"; return 1; }
   [[ "$(head -n1 "$tagfile")" == "$IMAGE_PREFIX/neon:$IMAGE_TAG" ]] ||
-    { echo "$tagfile does not hold $IMAGE_PREFIX/neon:<tag>: $(head -n1 "$tagfile")"; return 1; }
+    { echo "$tagfile does not hold $IMAGE_PREFIX/neon:$IMAGE_TAG: $(head -n1 "$tagfile")"; return 1; }
   IMAGE_FILES="$BUILDDIR/images/neon_$IMAGE_TAG.tar.zst"
   [[ -f "$IMAGE_FILES" ]] || { echo "missing $IMAGE_FILES"; return 1; }
   for nn in $MAJORS; do
@@ -192,27 +195,35 @@ cleanup() {
   trap - EXIT INT TERM
   for nn in "${STARTED[@]}"; do down "$nn"; done
   finish || rc=1
-  [[ -z "${L3_DIR:-}" ]] || docker run --rm -v "$L3_DIR:/l3" "$TOOLS_IMAGE" chown -R "$(id -u):$(id -g)" /l3 2>/dev/null || true
+  [[ ! -d "${L3_DIR:-/nonexistent}" ]] || docker run --rm -v "$L3_DIR:/l3" "$TOOLS_IMAGE" chown -R "$(id -u):$(id -g)" /l3 2>/dev/null || true
   [[ -z "${LOG_DIR:-}" ]] || rm -rf "$LOG_DIR"
   exit "$rc"
 }
 
+# preconditions -> inputs of the run, reported as case `setup`
+preconditions() {
+  [[ -d "$BUILDDIR/images" ]] || { echo "no images dir in $BUILDDIR"; return 1; }
+  [[ -d "$BUILDDIR/src/neon/docker-compose" ]] || { echo "no src/neon/docker-compose in $BUILDDIR"; return 1; }
+  MAJORS="$(normalize_majors "${PG_MAJORS_ARG:-$(discover_majors)}")" || { echo "bad or no PG_MAJORS: ${PG_MAJORS_ARG:-}"; return 1; }
+  ensure_tools_image
+}
+
 main() {
   BUILDDIR="${1:-}"
+  PG_MAJORS_ARG="${2:-}"
   [[ "$BUILDDIR" == /* ]] || die "usage: level3-images.sh ABSOLUTE_BUILDDIR [PG_MAJORS]" 2
-  [[ -d "$BUILDDIR/images" ]] || die "no images dir in $BUILDDIR" 1
-  [[ -d "$BUILDDIR/src/neon/docker-compose" ]] || die "no src/neon/docker-compose in $BUILDDIR" 1
-  MAJORS="$(normalize_majors "${2:-$(discover_majors)}")" || die "bad PG_MAJORS: ${2:-}" 2
   OUT_LOGS="$BUILDDIR/logs/level3"
   L3_DIR="$BUILDDIR/l3"
   COMPOSE_DIR="$L3_DIR/compose"
+  # a stale XML must never survive a run, whatever happens next
+  rm -f "$BUILDDIR/test-results/level3.xml"
+  mkdir -p "$BUILDDIR/test-results"
   LOG_DIR="$(mktemp -d "${TMPDIR:-/tmp}/level3.XXXXXX")"
   trap cleanup EXIT
   trap 'exit 130' INT TERM
   junit_begin level3
-  mkdir -p "$BUILDDIR/test-results"
+  step setup preconditions || exit 1
   clear_dir "$OUT_LOGS"
-  ensure_tools_image
 
   log_info "level3: images via compose for pg $MAJORS"
   step ports check_ports || { skip_rest; exit 1; }

@@ -55,13 +55,56 @@ P
   [ "$(image_tag_version "$T/neon_0.8475.tag")" = 0.8475 ]
 }
 
-@test "image_files lists the tarballs of neon and the requested majors" {
+@test "image_files lists only the given version of neon and the requested majors" {
   mkdir "$T/images"
   touch "$T/images/neon_0.9.tar.zst" "$T/images/compute-node-v16_0.9.tar.zst" \
-    "$T/images/compute-node-v17_0.9.tar.zst" "$T/images/compute-node-v14_0.9.tar.zst"
-  run image_files "$T" "16 17"
+    "$T/images/compute-node-v17_0.9.tar.zst" "$T/images/compute-node-v14_0.9.tar.zst" \
+    "$T/images/neon_0.10.tar.zst" "$T/images/compute-node-v16_0.10.tar.zst"
+  run image_files "$T" "16 17" 0.9
   [ "$(wc -l <<<"$output")" -eq 3 ]
-  [[ "$output" != *v14* ]]
+  [[ "$output" != *v14* && "$output" != *0.10* ]]
+}
+
+@test "current_image_version strips the epoch of neon.properties VERSION" {
+  printf 'VERSION=1:0.9\n' >"$T/neon.properties"
+  [ "$(current_image_version "$T")" = 0.9 ]
+  run current_image_version "$T/nope"
+  [ "$status" -ne 0 ]
+}
+
+@test "stale older images neither get selected nor change the hash" {
+  BA="$ROOT/build-all.sh"
+  mkdir -p "$T/images"
+  printf 'VERSION=0.9\n' >"$T/neon.properties"
+  echo cur >"$T/images/neon_0.9.tar.zst"
+  h1="$("$BA" --builddir="$T" --hash_of=test-l3)"
+  echo old >"$T/images/neon_0.10.tar.zst"
+  echo old >"$T/images/neon_0.10.tag"
+  echo old >"$T/images/compute-node-v17_0.1.tar.zst"
+  h2="$("$BA" --builddir="$T" --hash_of=test-l3)"
+  [ "$h1" = "$h2" ]
+}
+
+@test "resolve_images takes the current version, not the lexically last tag" {
+  source "$ROOT/tests/level3-images.sh"
+  BUILDDIR="$T" MAJORS=17
+  mkdir "$T/images"
+  printf 'VERSION=1:0.9\n' >"$T/neon.properties"
+  echo "$IMAGE_PREFIX/neon:0.9" >"$T/images/neon_0.9.tag"
+  echo "$IMAGE_PREFIX/neon:0.99" >"$T/images/neon_0.99.tag"
+  touch "$T/images/neon_0.9.tar.zst" "$T/images/neon_0.99.tar.zst" \
+    "$T/images/compute-node-v17_0.9.tar.zst"
+  resolve_images
+  [ "$IMAGE_TAG" = 0.9 ]
+  [[ "$IMAGE_FILES" == *neon_0.9.tar.zst*compute-node-v17_0.9.tar.zst ]]
+  rm "$T/images/compute-node-v17_0.9.tar.zst"
+  run resolve_images
+  [ "$status" -ne 0 ]
+}
+
+@test "versions.sh pins the level 3 compose images by digest" {
+  [[ "$L3_MINIO_IMAGE" == *@sha256:* && "$L3_MC_IMAGE" == *@sha256:* && "$L3_POSTGRES_IMAGE" == *@sha256:* ]]
+  grep -q 'L3_POSTGRES_IMAGE' "$ROOT/tests/level3.d/minio-override.yml"
 }
 
 @test "stage test-l3 hash covers script, libs, tools image and images dir" {
@@ -72,6 +115,7 @@ P
     [[ "$files" == *"$p"* ]]
   done
   mkdir -p "$T/images"
+  printf 'VERSION=0.1\n' >"$T/neon.properties"
   echo a >"$T/images/neon_0.1.tar.zst"
   h1="$("$BA" --builddir="$T" --hash_of=test-l3)"
   echo b >"$T/images/neon_0.1.tar.zst"

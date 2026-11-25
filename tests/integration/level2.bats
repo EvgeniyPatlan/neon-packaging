@@ -57,3 +57,14 @@ teardown_file() { rm -rf "$OUT"; }
   # every expected v13 case is reported (as failed or skipped), none vanish
   grep -q 'name="v13:branch-read"' "$copy/test-results/level2.xml"
 }
+
+@test "a missing repo dir still writes an XML with a failed setup case; stale XML is removed" {
+  local d="$OUT/early2"
+  mkdir -p "$d/test-results"
+  echo stale >"$d/test-results/level2.xml"
+  run "$ROOT/tests/level2-stack.sh" "$d" 17
+  [ "$status" -eq 1 ]
+  ! grep -q stale "$d/test-results/level2.xml"
+  run grep -A1 'name="setup"' "$d/test-results/level2.xml"
+  [[ "$output" == *"<failure"* && "$output" == *"no repo dir"* ]]
+}

@@ -50,3 +50,14 @@ teardown_file() { rm -rf "$OUT"; }
   [[ "$output" == *"<failure"* && "$output" == *9898* ]]
   [ -z "$(docker ps -aq --filter label=com.docker.compose.project=neonpkg-test-17)" ]
 }
+
+@test "a missing images dir still writes an XML with a failed setup case; stale XML is removed" {
+  local d="$OUT/early"
+  mkdir -p "$d/test-results"
+  echo stale >"$d/test-results/level3.xml"
+  run "$ROOT/tests/level3-images.sh" "$d" 17
+  [ "$status" -eq 1 ]
+  ! grep -q stale "$d/test-results/level3.xml"
+  run grep -A1 'name="setup"' "$d/test-results/level3.xml"
+  [[ "$output" == *"<failure"* && "$output" == *"no images dir"* ]]
+}

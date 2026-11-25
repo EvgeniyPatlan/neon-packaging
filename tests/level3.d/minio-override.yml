@@ -1,14 +1,15 @@
 # Compose override for verification level 3. Upstream's docker-compose.yml
 # pulls minio/mc (removed from Docker Hub) and quay.io/minio/minio (pinned tag
 # no longer pullable). These digest-pinned images from Docker Hub replace them;
-# nothing else of the upstream file is changed.
+# nothing else of the upstream file is changed. The digests live in
+# common/versions.sh; compute_is_ready's postgres:latest is pinned too.
 services:
   minio:
-    image: bitnamilegacy/minio@sha256:451fe6858cb770cc9d0e77ba811ce287420f781c7c1b806a386f6896471a349c
+    image: ${L3_MINIO_IMAGE}
     entrypoint: ["/opt/bitnami/minio/bin/minio"]
     user: "0"
   minio_create_buckets:
-    image: bitnamilegacy/minio-client@sha256:00dcc4e58ada0df45bb7d9ee435af98295f96c27c3c68292ce78ec700a87b511
+    image: ${L3_MC_IMAGE}
     user: "0"
     command: !override
       - "until (/opt/bitnami/minio-client/bin/mc alias set minio http://minio:9000 $$MINIO_ROOT_USER $$MINIO_ROOT_PASSWORD) do
@@ -16,3 +17,5 @@ services:
          done;
          /opt/bitnami/minio-client/bin/mc mb minio/neon --region=eu-north-1;
          exit 0;"
+  compute_is_ready:
+    image: ${L3_POSTGRES_IMAGE}
