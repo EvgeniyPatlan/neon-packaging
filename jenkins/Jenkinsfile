@@ -1,0 +1,116 @@
+// Declarative pipeline: each stage calls one build-all.sh stage.
+// Stamps in build/.stamps make every stage resumable; the workspace is
+// reused within one build (no stash/unstash).
+//
+// Parameters reach the shell as environment variables and are referenced
+// as "$NAME" inside single-quoted sh strings, never interpolated by Groovy
+// (avoids shell injection). BUILD_ID/BUILD_NUMBER are set by Jenkins and
+// are read by run-in-docker.sh and the compose project name: do not override.
+//
+// Agent requirements: docker with buildx (the images stage fails early
+// otherwise), git, bash.
+//
+// test-l3 binds fixed host ports (9000 9001 9898 7676 7677 7678 50051 55433
+// 3080). disableConcurrentBuilds covers this job only; other jobs on the
+// same agent that use these ports can still collide.
+pipeline {
+  agent { label params.AGENT_LABEL }
+
+  parameters {
+    string(name: 'AGENT_LABEL', defaultValue: 'docker', description: 'Jenkins agent label')
+    // Keep in sync with NEON_REPO in common/versions.sh (checked by tests/unit/jenkinsfile.bats).
+    string(name: 'NEON_REPO', defaultValue: 'https://github.com/EvgeniyPatlan/neon.git', description: 'neon git repository')
+    string(name: 'NEON_BRANCH', defaultValue: 'main', description: 'neon branch, tag or sha')
+    string(name: 'PG_MAJORS', defaultValue: '14,15,16,17', description: 'comma-separated Postgres majors')
+    booleanParam(name: 'FORCE', defaultValue: false, description: 'ignore stamps and rebuild every stage')
+  }
+
+  options {
+    timestamps()
+    disableConcurrentBuilds()
+  }
+
+  environment {
+    FORCE_ARG = "${params.FORCE ? '--force' : ''}"
+  }
+
+  stages {
+    stage('builder-image') {
+      options { timeout(time: 60, unit: 'MINUTES') }
+      steps {
+        sh '''
+          ./build-all.sh --builddir="$WORKSPACE/build" --repo="$NEON_REPO" \
+            --branch="$NEON_BRANCH" --pg_majors="$PG_MAJORS" \
+            --stages=builder-image $FORCE_ARG
+        '''
+      }
+    }
+    stage('postgres') {
+      options { timeout(time: 120, unit: 'MINUTES') }
+      steps {
+        sh '''
+          ./build-all.sh --builddir="$WORKSPACE/build" --repo="$NEON_REPO" \
+            --branch="$NEON_BRANCH" --pg_majors="$PG_MAJORS" \
+            --stages=postgres $FORCE_ARG
+        '''
+      }
+    }
+    stage('neon') {
+      options { timeout(time: 240, unit: 'MINUTES') }
+      steps {
+        sh '''
+          ./build-all.sh --builddir="$WORKSPACE/build" --repo="$NEON_REPO" \
+            --branch="$NEON_BRANCH" --pg_majors="$PG_MAJORS" \
+            --stages=neon $FORCE_ARG
+        '''
+      }
+    }
+    stage('images') {
+      options { timeout(time: 60, unit: 'MINUTES') }
+      steps {
+        sh '''
+          ./build-all.sh --builddir="$WORKSPACE/build" --repo="$NEON_REPO" \
+            --branch="$NEON_BRANCH" --pg_majors="$PG_MAJORS" \
+            --stages=images $FORCE_ARG
+        '''
+      }
+    }
+    stage('test-l1') {
+      options { timeout(time: 60, unit: 'MINUTES') }
+      steps {
+        sh '''
+          ./build-all.sh --builddir="$WORKSPACE/build" --repo="$NEON_REPO" \
+            --branch="$NEON_BRANCH" --pg_majors="$PG_MAJORS" \
+            --stages=test-l1 $FORCE_ARG
+        '''
+      }
+    }
+    stage('test-l2') {
+      options { timeout(time: 60, unit: 'MINUTES') }
+      steps {
+        sh '''
+          ./build-all.sh --builddir="$WORKSPACE/build" --repo="$NEON_REPO" \
+            --branch="$NEON_BRANCH" --pg_majors="$PG_MAJORS" \
+            --stages=test-l2 $FORCE_ARG
+        '''
+      }
+    }
+    stage('test-l3') {
+      options { timeout(time: 60, unit: 'MINUTES') }
+      steps {
+        sh '''
+          ./build-all.sh --builddir="$WORKSPACE/build" --repo="$NEON_REPO" \
+            --branch="$NEON_BRANCH" --pg_majors="$PG_MAJORS" \
+            --stages=test-l3 $FORCE_ARG
+        '''
+      }
+    }
+  }
+
+  post {
+    always {
+      junit allowEmptyResults: true, testResults: 'build/test-results/*.xml'
+      archiveArtifacts artifacts: 'build/source_tarball/**,build/source_deb/**,build/deb/**,build/images/**,build/logs/**,build/build-manifest.json', allowEmptyArchive: true
+    }
+  }
+}
