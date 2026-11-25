@@ -131,9 +131,31 @@ ext_read_results() {
   done
 }
 
+# ext_check_container NN PHASE RC NAME... -> dies when docker itself failed:
+# rc 125 (docker run error), 126/127 (command not runnable/found), or no
+# result line for any NAME. Such a failure says nothing about the extensions,
+# so it fails the stage instead of turning every name into a known gap. Any
+# other non-zero rc is logged; the names without a result then fail one by one.
+ext_check_container() {
+  local nn="$1" phase="$2" rc="$3" f n
+  shift 3
+  case "$rc" in
+    0) ;;
+    125 | 126 | 127) die "extensions v$nn: the $phase container could not run (docker rc $rc)" ;;
+    *) log_error "extensions v$nn: the $phase container failed (rc $rc); names without a result count as failed" ;;
+  esac
+  f="$BUILDDIR/extensions/results-$nn-$phase.tsv"
+  if [[ -f "$f" ]]; then
+    for n in "$@"; do
+      if cut -f1 "$f" | grep -qxF -- "$n"; then return 0; fi
+    done
+  fi
+  die "extensions v$nn: the $phase container recorded no result for any of $* (rc $rc)"
+}
+
 # ext_run_batch NN PHASE IMAGE NAME... -> run-batch.sh for src or deb, then its results
 ext_run_batch() {
-  local nn="$1" phase="$2" image="$3" opts=() flags=()
+  local nn="$1" phase="$2" image="$3" opts=() flags=() rc=0
   shift 3
   case "$phase" in
     src) flags=(--get_sources=1 --build_src_deb=1) ;;
@@ -144,8 +166,8 @@ ext_run_batch() {
   ext_cmd run-batch.sh "$nn" "--names=$(ext_csv "$@")" "${flags[@]}"
   # A crashed container leaves no result lines: its names become failures.
   rm -f "$BUILDDIR/extensions/results-$nn-$phase.tsv"
-  "$ROOT/common/run-in-docker.sh" "${opts[@]}" "$image" "$BUILDDIR" -- "${BUILD_CMD[@]}" ||
-    log_error "extensions v$nn: the $phase container failed (rc $?); names without a result count as failed"
+  "$ROOT/common/run-in-docker.sh" "${opts[@]}" "$image" "$BUILDDIR" -- "${BUILD_CMD[@]}" || rc=$?
+  ext_check_container "$nn" "$phase" "$rc" "$@"
   ext_read_results "$nn" "$phase" "$@"
 }
 
@@ -154,7 +176,7 @@ ext_run_batch() {
 # image is committed under the tag of exactly those names; the kept
 # container is named and removed as in ensure_deps_image.
 ext_deps_image() {
-  local nn="$1" builder="$2" cname ok=()
+  local nn="$1" builder="$2" cname ok=() rc=0
   shift 2
   EXT_DEPS_TAG="$(ext_deps_tag "$nn" "$builder" "$@")"
   if docker image inspect "$EXT_DEPS_TAG" >/dev/null 2>&1; then
@@ -167,10 +189,10 @@ ext_deps_image() {
     log_info "extensions v$nn: deps for $*"
     ext_cmd run-batch.sh "$nn" "--names=$(ext_csv "$@")" --install_deps=1
     rm -f "$BUILDDIR/extensions/results-$nn-deps.tsv"
-    if ! "$ROOT/common/run-in-docker.sh" --keep --name="$cname" "$builder" "$BUILDDIR" -- "${BUILD_CMD[@]}"; then
-      log_error "extensions v$nn: the deps container failed; names without a result count as failed"
-      exit 0
-    fi
+    "$ROOT/common/run-in-docker.sh" --keep --name="$cname" "$builder" "$BUILDDIR" -- "${BUILD_CMD[@]}" || rc=$?
+    # dies (and so fails the stage) on a docker-level failure
+    ext_check_container "$nn" deps "$rc" "$@"
+    ((rc == 0)) || exit 0
     ext_read_results "$nn" deps "$@"
     mapfile -t ok < <(ext_todo_of "$@")
     # The image may also hold packages a failed name half-installed; its tag

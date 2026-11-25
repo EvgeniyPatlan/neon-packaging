@@ -51,9 +51,14 @@ for a in "${args[@]}"; do
 done
 echo "batch $nn $phase $names" >>"$FAKE_T/calls"
 if grep -qx "CRASH $nn $phase" "$FAKE_T/failspec"; then exit 1; fi
+# "EXIT<rc> NN PHASE": docker itself fails with rc and records nothing
+rc="$(sed -n "s/^EXIT\([0-9]*\) $nn $phase\$/\1/p" "$FAKE_T/failspec")"
+if [[ -n "$rc" ]]; then exit "$rc"; fi
 res="$FAKE_B/extensions/results-$nn-$phase.tsv"
 mkdir -p "$FAKE_B/extensions"
 : >"$res"
+partial=0
+if grep -qx "PARTIAL $nn $phase" "$FAKE_T/failspec"; then partial=1; fi
 for n in ${names//,/ }; do
   if grep -qx "$n $nn $phase" "$FAKE_T/failspec"; then
     printf '%s\t1\tfake %s failure of %s v%s\n' "$n" "$phase" "$n" "$nn" >>"$res"
@@ -66,6 +71,8 @@ for n in ${names//,/ }; do
     deb) echo "$p" >"$FAKE_B/deb/${p}_1.0-1.trixie_amd64.deb"
       echo "$p" >"$FAKE_B/deb/${p}-dbgsym_1.0-1.trixie_amd64.deb" ;;
   esac
+  # "PARTIAL NN PHASE": the container dies after the first name
+  if ((partial)); then exit 1; fi
 done
 FAKE
   chmod +x "$FR/common/run-in-docker.sh"
@@ -531,22 +538,58 @@ FAKE
   [ "$a" != "$d" ]
 }
 
-@test "a crashed batch container turns its names into failures, never stale results" {
+@test "a container that dies mid-batch turns the names without a result into failures" {
   run_ext --pg_majors=17
   [ "$status" -eq 0 ]
-  echo "CRASH 17 deb" >"$T/failspec"
+  echo "PARTIAL 17 deb" >"$T/failspec"
   run_ext --pg_majors=17 --force
   [ "$status" -ne 0 ]
-  [[ "$output" == *"extensions v17: the deb container failed"* ]]
+  [[ "$output" == *"extensions v17: the deb container failed (rc 1)"* ]]
   [[ "$output" == *"must-have extension(s) failed: pg_cron v17 (no result recorded), pgvector v17 (no result recorded)"* ]]
-  grep -qx "$(printf 'hypopg\t17\tdeb\tno result recorded')" "$B/extensions/known_gaps.tsv"
+  [ "$(cut -f1,4 "$B/extensions/known_gaps.tsv")" = "$(printf 'online_advisor\tno result recorded')" ]
+  [ -f "$(deb_of hypopg 17)" ]
 }
 
-@test "a crashed deps container is a failure too and nothing is committed" {
+@test "a container that records no result for any name fails the stage, never known gaps" {
+  local phase
+  for phase in src deb; do
+    rm -rf "$B/.stamps" "$B/extensions"/*
+    echo "CRASH 17 $phase" >"$T/failspec"
+    run_ext --pg_majors=17
+    [ "$status" -ne 0 ]
+    [[ "$output" == *"extensions v17: the $phase container recorded no result for any of hypopg online_advisor pg_cron pgvector"* ]]
+    [ ! -s "$B/extensions/known_gaps.tsv" ]
+    [ ! -e "$B/.stamps/extensions" ]
+  done
+}
+
+@test "docker exit codes 125, 126 and 127 fail the stage at once, for every phase" {
+  local rc phase
+  for rc in 125 126 127; do
+    for phase in src deps deb; do
+      rm -rf "$B/.stamps" "$B/extensions"/* "$T/images"
+      : >"$T/calls"
+      echo "EXIT$rc 16 $phase" >"$T/failspec"
+      run_ext --pg_majors=16,17
+      [ "$status" -ne 0 ]
+      [[ "$output" == *"extensions v16: the $phase container could not run (docker rc $rc)"* ]]
+      [ ! -s "$B/extensions/known_gaps.tsv" ]
+      # no later major is attempted, and a failed deps container is never committed
+      run grep -c '^batch 17 ' "$T/calls"
+      [ "$output" = 0 ]
+      if [[ "$phase" != deb ]]; then
+        run grep -c '^docker commit' "$T/calls"
+        [ "$output" = 0 ]
+      fi
+    done
+  done
+}
+
+@test "a crashed deps container fails the stage and nothing is committed" {
   echo "CRASH 17 deps" >"$T/failspec"
   run_ext --pg_majors=17
   [ "$status" -ne 0 ]
-  [[ "$output" == *"pg_cron v17 (no result recorded)"* ]]
+  [[ "$output" == *"the deps container recorded no result for any of"* ]]
   run grep -c '^docker commit' "$T/calls"
   [ "$output" = 0 ]
   grep -q '^docker rm -f neon-pkg-deps-' "$T/calls"
