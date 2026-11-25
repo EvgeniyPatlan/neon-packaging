@@ -121,7 +121,7 @@ stage_mark_done() {
   local dir="$1" name="$2" hash="$3"
   shift 3
   mkdir -p "$dir"
-  { printf '%s\n' "$hash"; (( $# )) && printf '%s\n' "$@"; } >"$dir/$name"
+  printf '%s\n' "$hash" "$@" >"$dir/$name"
 }
 
 _sed_escape() { printf '%s' "$1" | sed -e 's/[\\&|]/\\&/g'; }

@@ -155,3 +155,8 @@ CTL
   [ "$status" -eq 0 ]
   [ -z "$output" ]
 }
+
+@test "stage_mark_done with no outputs is safe under strict mode" {
+  run bash -c "set -euo pipefail; source '$ROOT/common/versions.sh'; source '$ROOT/common/common-functions.sh'; stage_mark_done '$T/st' a h; stage_is_current '$T/st' a h"
+  [ "$status" -eq 0 ]
+}
