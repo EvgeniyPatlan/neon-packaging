@@ -16,6 +16,10 @@ JOBS := $(if $(NUMJOBS),-j$(NUMJOBS))
 # (MAKELEVEL=0); under debian/rules we are one level down. Upstream compute
 # passes MAKELEVEL=0 for the same reason.
 PGMAKE := $(MAKE) MAKELEVEL=0
+# Out-of-tree (VPATH) build, as upstream Neon and Debian do: after an in-tree
+# configure, autoconf strips the VPATH assignments from the installed pgxs
+# Makefile.global, and VPATH extension builds (e.g. neon's pgxn/*) fail.
+PGBUILD := build-pg
 
 %:
 	dh $@
@@ -24,27 +28,30 @@ PGMAKE := $(MAKE) MAKELEVEL=0
 # 2.72, so regenerating would fail. Use upstream's configure as-is.
 override_dh_autoreconf:
 
-# The top-level Makefile refuses every target until configure has run.
 override_dh_auto_clean:
-	if [ -f GNUmakefile ]; then $(PGMAKE) distclean; fi
+	rm -rf $(PGBUILD)
 
 # The configure line is kept exactly as Neon builds it; dpkg-buildflags from
 # the environment are dropped so they do not leak into pg_config output.
 override_dh_auto_configure:
-	env -u CFLAGS -u CPPFLAGS -u CXXFLAGS -u LDFLAGS \
-	./configure --prefix=$(PREFIX) --enable-debug --with-openssl \
+	mkdir -p $(PGBUILD)
+	cd $(PGBUILD) && env -u CFLAGS -u CPPFLAGS -u CXXFLAGS -u LDFLAGS \
+	../configure --prefix=$(PREFIX) --enable-debug --with-openssl \
 		--with-uuid=ossp --with-icu --with-libxml --with-libxslt --with-lz4 \
 		--with-libseccomp @ZSTD_FLAG@ \
 		CFLAGS='-O2 -g3 -fsigned-char' \
 		--with-extra-version=" (@PG_SHA@)"
 
 override_dh_auto_build:
-	$(PGMAKE) $(JOBS)
-	$(PGMAKE) $(JOBS) -C contrib
+	$(PGMAKE) $(JOBS) -C $(PGBUILD)
+	$(PGMAKE) $(JOBS) -C $(PGBUILD)/contrib
 
 override_dh_auto_install:
-	$(PGMAKE) install DESTDIR=$(TMPDIR_PKG)
-	$(PGMAKE) -C contrib install DESTDIR=$(TMPDIR_PKG)
+	$(PGMAKE) -C $(PGBUILD) install DESTDIR=$(TMPDIR_PKG)
+	$(PGMAKE) -C $(PGBUILD)/contrib install DESTDIR=$(TMPDIR_PKG)
+	@# PGXS must keep supporting VPATH extension builds.
+	grep -qx 'VPATH = $$(srcdir)' \
+		$(TMPDIR_PKG)$(PREFIX)/lib/postgresql/pgxs/src/Makefile.global
 	set -e; for ext in $(TRUSTED); do \
 		f="$(EXTDIR)/$$ext.control"; \
 		test -f "$$f" || { echo "missing $$f" >&2; exit 1; }; \
