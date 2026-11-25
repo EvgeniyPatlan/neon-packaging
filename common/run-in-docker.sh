@@ -53,4 +53,4 @@ args+=(
 wrapper='trap '\''chown -R "$HOST_UID:$HOST_GID" /build'\'' EXIT; "$@"'
 
 log_info "docker run ${args[*]} $image sh -c '$wrapper' run-in-docker $*"
-exec docker run "${args[@]}" "$image" sh -c "$wrapper" run-in-docker "$@"
+exec docker run --label "$(build_label)" "${args[@]}" "$image" sh -c "$wrapper" run-in-docker "$@"

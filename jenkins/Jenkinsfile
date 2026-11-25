@@ -21,7 +21,6 @@ pipeline {
     // Keep in sync with NEON_REPO in common/versions.sh (checked by tests/unit/jenkinsfile.bats).
     string(name: 'NEON_REPO', defaultValue: 'https://github.com/EvgeniyPatlan/neon.git', description: 'neon git repository')
     string(name: 'NEON_BRANCH', defaultValue: 'main', description: 'neon branch, tag or sha')
-    string(name: 'PG_MAJORS', defaultValue: '14,15,16,17', description: 'comma-separated Postgres majors')
     booleanParam(name: 'FORCE', defaultValue: false, description: 'ignore stamps and rebuild every stage')
   }
 
@@ -40,8 +39,7 @@ pipeline {
       steps {
         sh '''
           ./build-all.sh --builddir="$WORKSPACE/build" --repo="$NEON_REPO" \
-            --branch="$NEON_BRANCH" --pg_majors="$PG_MAJORS" \
-            --stages=builder-image $FORCE_ARG
+            --branch="$NEON_BRANCH" --stages=builder-image $FORCE_ARG
         '''
       }
     }
@@ -50,8 +48,7 @@ pipeline {
       steps {
         sh '''
           ./build-all.sh --builddir="$WORKSPACE/build" --repo="$NEON_REPO" \
-            --branch="$NEON_BRANCH" --pg_majors="$PG_MAJORS" \
-            --stages=postgres $FORCE_ARG
+            --branch="$NEON_BRANCH" --stages=postgres $FORCE_ARG
         '''
       }
     }
@@ -60,8 +57,7 @@ pipeline {
       steps {
         sh '''
           ./build-all.sh --builddir="$WORKSPACE/build" --repo="$NEON_REPO" \
-            --branch="$NEON_BRANCH" --pg_majors="$PG_MAJORS" \
-            --stages=neon $FORCE_ARG
+            --branch="$NEON_BRANCH" --stages=neon $FORCE_ARG
         '''
       }
     }
@@ -70,8 +66,7 @@ pipeline {
       steps {
         sh '''
           ./build-all.sh --builddir="$WORKSPACE/build" --repo="$NEON_REPO" \
-            --branch="$NEON_BRANCH" --pg_majors="$PG_MAJORS" \
-            --stages=images $FORCE_ARG
+            --branch="$NEON_BRANCH" --stages=images $FORCE_ARG
         '''
       }
     }
@@ -80,8 +75,7 @@ pipeline {
       steps {
         sh '''
           ./build-all.sh --builddir="$WORKSPACE/build" --repo="$NEON_REPO" \
-            --branch="$NEON_BRANCH" --pg_majors="$PG_MAJORS" \
-            --stages=test-l1 $FORCE_ARG
+            --branch="$NEON_BRANCH" --stages=test-l1 $FORCE_ARG
         '''
       }
     }
@@ -90,8 +84,7 @@ pipeline {
       steps {
         sh '''
           ./build-all.sh --builddir="$WORKSPACE/build" --repo="$NEON_REPO" \
-            --branch="$NEON_BRANCH" --pg_majors="$PG_MAJORS" \
-            --stages=test-l2 $FORCE_ARG
+            --branch="$NEON_BRANCH" --stages=test-l2 $FORCE_ARG
         '''
       }
     }
@@ -100,14 +93,28 @@ pipeline {
       steps {
         sh '''
           ./build-all.sh --builddir="$WORKSPACE/build" --repo="$NEON_REPO" \
-            --branch="$NEON_BRANCH" --pg_majors="$PG_MAJORS" \
-            --stages=test-l3 $FORCE_ARG
+            --branch="$NEON_BRANCH" --stages=test-l3 $FORCE_ARG
         '''
       }
     }
   }
 
   post {
+    cleanup {
+      // An aborted build can leave containers (labelled by run-in-docker.sh and
+      // the test drivers with this BUILD_TAG, plus the level 3 compose project
+      // containers) and root-owned files in the workspace.
+      sh '''
+        docker ps -aq --filter "label=neon-packaging.build=$BUILD_TAG" | xargs -r docker rm -f || true
+        for m in 14 15 16 17; do
+          docker ps -aq --filter "label=com.docker.compose.project=neonpkg-$BUILD_ID-$m" | xargs -r docker rm -f -v || true
+          docker network ls -q --filter "label=com.docker.compose.project=neonpkg-$BUILD_ID-$m" | xargs -r docker network rm || true
+        done
+        . ./common/versions.sh
+        docker run --label "neon-packaging.build=$BUILD_TAG" --rm -v "$WORKSPACE:/w" "$DEBIAN_IMAGE" \\
+          chown -R "$(id -u):$(id -g)" /w/build || true
+      '''
+    }
     always {
       junit allowEmptyResults: true, testResults: 'build/test-results/*.xml'
       archiveArtifacts artifacts: 'build/source_tarball/**,build/source_deb/**,build/deb/**,build/images/**,build/logs/**,build/build-manifest.json', allowEmptyArchive: true

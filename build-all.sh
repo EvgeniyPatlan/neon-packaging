@@ -365,7 +365,7 @@ image_debs() {
 # output is written by the host shell so it belongs to the host user.
 save_image() {
   local tag="$1" name="$2" builder="$3" out="$BUILDDIR/images"
-  docker save "$tag" | docker run --rm -i "$builder" zstd -T0 -q >"$out/$name.tar.zst.part"
+  docker save "$tag" | docker run --label "$(build_label)" --rm -i "$builder" zstd -T0 -q >"$out/$name.tar.zst.part"
   mv "$out/$name.tar.zst.part" "$out/$name.tar.zst"
   printf '%s\n' "$tag" >"$out/$name.tag"
   add_output "$out/$name.tar.zst"

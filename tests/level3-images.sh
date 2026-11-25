@@ -43,11 +43,11 @@ report() {
   if [[ "$2" == pass ]]; then log_info "level3: $1 ok"; else log_error "level3: $1 $2: ${3:-}"; fi
 }
 
-tools() { docker run --rm "$@"; }
+tools() { docker run --label "$(build_label)" --rm "$@"; }
 
 ensure_tools_image() {
   if docker image inspect "$TOOLS_IMAGE" >/dev/null 2>&1 &&
-    docker run --rm "$TOOLS_IMAGE" docker compose version >/dev/null 2>&1; then
+    docker run --label "$(build_label)" --rm "$TOOLS_IMAGE" docker compose version >/dev/null 2>&1; then
     return 0
   fi
   log_info "level3: building $TOOLS_IMAGE"
@@ -57,7 +57,7 @@ ensure_tools_image() {
 # compose ARG... -> docker compose, run in the tools container against the
 # host daemon, for the project in COMPOSE_ENV
 compose() {
-  docker run --rm --init \
+  docker run --label "$(build_label)" --rm --init \
     -v "$DOCKER_SOCK:/var/run/docker.sock" -v "$COMPOSE_DIR:$COMPOSE_DIR" -w "$COMPOSE_DIR" \
     --user "$(id -u):$(id -g)" --group-add "$(stat -c %g "$DOCKER_SOCK")" -e HOME=/tmp \
     -e L3_MINIO_IMAGE -e L3_MC_IMAGE -e L3_POSTGRES_IMAGE -e "REPOSITORY=$IMAGE_PREFIX" -e "TAG=$IMAGE_TAG" -e "PG_VERSION=$CUR_MAJOR" \
@@ -69,7 +69,7 @@ compose() {
 # namespace, so a listener on any address counts, not only loopback.
 check_ports() {
   local busy
-  busy="$(docker run --rm --network host "$TOOLS_IMAGE" cat /proc/net/tcp /proc/net/tcp6 |
+  busy="$(docker run --label "$(build_label)" --rm --network host "$TOOLS_IMAGE" cat /proc/net/tcp /proc/net/tcp6 |
     listening_ports | busy_ports "$LEVEL3_PORTS")" || return 1
   [[ -z "$busy" ]] || { echo "host port(s) already in use: $busy"; return 1; }
 }
@@ -79,7 +79,7 @@ load_images() {
   local f out
   for f in $IMAGE_FILES; do
     log_info "level3: loading ${f##*/}"
-    out="$(docker run --rm -i "$TOOLS_IMAGE" zstd -dc <"$f" | docker load 2>&1)" || {
+    out="$(docker run --label "$(build_label)" --rm -i "$TOOLS_IMAGE" zstd -dc <"$f" | docker load 2>&1)" || {
       echo "docker load of $f failed: $out"
       return 1
     }
@@ -112,7 +112,7 @@ resolve_images() {
 clear_dir() {
   [[ -e "$1" ]] || return 0
   rm -rf "$1" 2>/dev/null && return 0
-  docker run --rm -v "$(dirname "$1"):/p" "$TOOLS_IMAGE" rm -rf "/p/$(basename "$1")"
+  docker run --label "$(build_label)" --rm -v "$(dirname "$1"):/p" "$TOOLS_IMAGE" rm -rf "/p/$(basename "$1")"
 }
 
 # down NN -> always remove containers, networks and volumes of the project
@@ -195,7 +195,7 @@ cleanup() {
   trap - EXIT INT TERM
   for nn in "${STARTED[@]}"; do down "$nn"; done
   finish || rc=1
-  [[ ! -d "${L3_DIR:-/nonexistent}" ]] || docker run --rm -v "$L3_DIR:/l3" "$TOOLS_IMAGE" chown -R "$(id -u):$(id -g)" /l3 2>/dev/null || true
+  [[ ! -d "${L3_DIR:-/nonexistent}" ]] || docker run --label "$(build_label)" --rm -v "$L3_DIR:/l3" "$TOOLS_IMAGE" chown -R "$(id -u):$(id -g)" /l3 2>/dev/null || true
   [[ -z "${LOG_DIR:-}" ]] || rm -rf "$LOG_DIR"
   exit "$rc"
 }

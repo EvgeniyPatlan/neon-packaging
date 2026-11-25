@@ -183,6 +183,11 @@ build_builder_image() {
     -t "$image" "$root/docker/builder"
 }
 
+# build_label -> "neon-packaging.build=<BUILD_TAG|local>", the value of the
+# --label given to every container the repo starts. A Jenkins post step
+# removes leftovers of an aborted build by this label.
+build_label() { printf 'neon-packaging.build=%s\n' "${BUILD_TAG:-local}"; }
+
 # resolve_ref REPO REF -> echoes the commit sha REF points to in REPO. A
 # 40-hex REF is returned as is. Otherwise `git ls-remote` is asked and the
 # first match wins in this order: branch, peeled annotated tag, tag.

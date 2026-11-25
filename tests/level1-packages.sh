@@ -27,7 +27,7 @@ DOCKER_EXTRA=()
 docker_level1() {
   local image="$1"
   shift
-  docker run --rm -v "$REPO_DIR:/repo:ro" -v "$ROOT/tests:/tests:ro" \
+  docker run --label "$(build_label)" --rm -v "$REPO_DIR:/repo:ro" -v "$ROOT/tests:/tests:ro" \
     -v "$ROOT/tests/level1.d:/level1.d:ro" "${DOCKER_EXTRA[@]}" \
     --entrypoint /tests/lib/level1-container.sh "$image" "$@"
 }

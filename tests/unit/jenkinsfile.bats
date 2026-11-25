@@ -40,13 +40,13 @@ stage_timeouts() {
 }
 
 @test "every parameter is declared and passed to build-all.sh" {
-  for p in NEON_REPO NEON_BRANCH PG_MAJORS FORCE AGENT_LABEL; do
+  for p in NEON_REPO NEON_BRANCH FORCE AGENT_LABEL; do
     jf_code | grep -Eq "(string|booleanParam)\(name: '$p'"
   done
   # each build-all.sh invocation (a sh step) passes every param
   n=$(jf_code | grep -c -e '--stages=')
   [ "$n" -eq 7 ]
-  for pat in '--repo="\$NEON_REPO"' '--branch="\$NEON_BRANCH"' '--pg_majors="\$PG_MAJORS"' '\$FORCE_ARG'; do
+  for pat in '--repo="\$NEON_REPO"' '--branch="\$NEON_BRANCH"' '\$FORCE_ARG'; do
     [ "$(jf_code | grep -c -e "$pat")" -ge "$n" ]
   done
   jf_code | grep -q "FORCE_ARG *= *\"\${params.FORCE ? '--force' : ''}\""
@@ -56,7 +56,7 @@ stage_timeouts() {
 
 @test "parameters are never interpolated by Groovy into sh steps" {
   # The only allowed interpolation is the boolean FORCE in the environment block.
-  if jf_code | grep -v '^ *FORCE_ARG = ' | grep -E '\$\{ *(params\.)?(NEON_REPO|NEON_BRANCH|PG_MAJORS|FORCE|NEON_)'; then false; fi
+  if jf_code | grep -v '^ *FORCE_ARG = ' | grep -E '\$\{ *(params\.)?(NEON_REPO|NEON_BRANCH|FORCE|NEON_)'; then false; fi
   if jf_code | grep -E 'sh +"'; then false; fi
   if jf_code | grep -E 'sh +"""'; then false; fi
 }
@@ -64,7 +64,6 @@ stage_timeouts() {
 @test "parameter defaults" {
   jf_code | grep -Eq "name: 'AGENT_LABEL', defaultValue: 'docker'"
   jf_code | grep -Eq "name: 'NEON_BRANCH', defaultValue: 'main'"
-  jf_code | grep -Eq "name: 'PG_MAJORS', defaultValue: '14,15,16,17'"
   jf_code | grep -Eq "name: 'FORCE', defaultValue: false"
   jf_code | grep -Fq 'agent { label params.AGENT_LABEL }'
 }
@@ -89,4 +88,17 @@ stage_timeouts() {
 
 @test "BUILD_ID/BUILD_NUMBER are not overridden" {
   if jf_code | grep -Eq '^[[:space:]]*(BUILD_ID|BUILD_NUMBER)[[:space:]]*='; then false; fi
+}
+
+@test "no PG_MAJORS parameter: every stage must see all majors" {
+  if jf_code | grep -q 'PG_MAJORS\|--pg_majors'; then false; fi
+}
+
+@test "post cleanup removes labelled containers, compose projects and fixes ownership" {
+  jf_code | grep -Eq '^\s*cleanup \{'
+  jf_code | grep -Fq 'docker ps -aq --filter "label=neon-packaging.build=$BUILD_TAG"'
+  jf_code | grep -Fq 'xargs -r docker rm -f'
+  jf_code | grep -Fq 'com.docker.compose.project=neonpkg-$BUILD_ID-'
+  jf_code | grep -Fq 'chown -R "$(id -u):$(id -g)" /w/build'
+  jf_code | grep -Fq '|| true'
 }

@@ -28,7 +28,7 @@ LOG_DIR=""
 # reaps the daemons neon_local leaves behind; postgres wants more than the
 # default 64 MB of /dev/shm.
 docker_level2() {
-  docker run --rm --init --shm-size=1g \
+  docker run --label "$(build_label)" --rm --init --shm-size=1g \
     -v "$REPO_DIR:/repo:ro" -v "$ROOT/tests:/tests:ro" -v "$OUT_LOGS:/logs" \
     -e "MAJORS=$MAJORS" -e "HOST_UID=$(id -u)" -e "HOST_GID=$(id -g)" \
     --entrypoint /tests/lib/level2-container.sh "$DEBIAN_IMAGE"
