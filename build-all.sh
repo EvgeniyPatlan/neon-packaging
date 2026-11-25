@@ -1,0 +1,223 @@
+#!/usr/bin/env bash
+# Resumable orchestrator: runs the packaging stages in order inside Docker.
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck source=common/versions.sh
+source "$ROOT/common/versions.sh"
+# shellcheck source=common/common-functions.sh
+source "$ROOT/common/common-functions.sh"
+
+STAGES=(builder-image postgres neon images test-l1 test-l2 test-l3)
+
+usage() {
+  cat <<USAGE
+Usage: build-all.sh [options]
+  --builddir=DIR       work directory (default: \$PWD/build)
+  --repo=URL           neon git repository (default: $NEON_REPO)
+  --branch=REF         neon branch/tag/sha (default: $NEON_BRANCH)
+  --pg_majors=A,B,..   postgres majors (default: ${PG_MAJORS// /,})
+  --stages=a,b,..      stages to run (default: all)
+  --force              ignore stamps, re-run every selected stage
+  --dry_run            print what would run, execute nothing
+  --list_stages        print the stage names and exit
+USAGE
+}
+
+# Per-stage own files, defined in one place. Directories are expanded to
+# their files; missing paths are hashed as their literal names.
+stage_files() {
+  case "$1" in
+    builder-image) echo docker/builder/Dockerfile ;;
+    postgres) echo postgres ;;
+    neon) echo neon ;;
+    images) echo docker/storage docker/compute ;;
+    test-l1) echo tests/level1-packages.sh tests/level1.d ;;
+    test-l2) echo tests/level2-stack.sh ;;
+    test-l3) echo tests/level3-images.sh ;;
+    *) return 1 ;;
+  esac
+}
+
+expand_paths() {
+  local p
+  for p in "$@"; do
+    if [[ -d "$ROOT/$p" ]]; then
+      find "$ROOT/$p" -type f | LC_ALL=C sort
+    elif [[ -e "$ROOT/$p" ]]; then
+      echo "$ROOT/$p"
+    else
+      echo "$p"
+    fi
+  done
+}
+
+stage_fn() { printf 'stage_%s\n' "${1//-/_}"; }
+
+contains() {
+  local needle="$1" x
+  shift
+  for x in "$@"; do [[ "$x" == "$needle" ]] && return 0; done
+  return 1
+}
+
+parse_args() {
+  BUILDDIR="$PWD/build" REPO="$NEON_REPO" BRANCH="$NEON_BRANCH"
+  PG_SEL="${PG_MAJORS// /,}" STAGES_SEL="" FORCE=0 DRY=0 HASH_OF=""
+  local arg
+  for arg in "$@"; do
+    case "$arg" in
+      --builddir=*) BUILDDIR="${arg#*=}" ;;
+      --repo=*) REPO="${arg#*=}" ;;
+      --branch=*) BRANCH="${arg#*=}" ;;
+      --pg_majors=*) PG_SEL="${arg#*=}" ;;
+      --stages=*) STAGES_SEL="${arg#*=}" ;;
+      --force) FORCE=1 ;;
+      --dry_run) DRY=1 ;;
+      --hash_of=*) HASH_OF="${arg#*=}" ;; # debugging/testing aid
+      --list_stages) printf '%s\n' "${STAGES[@]}"; exit 0 ;;
+      --help | -h) usage; exit 0 ;;
+      *) usage >&2; die "unknown option: $arg" 2 ;;
+    esac
+  done
+  [[ "$BUILDDIR" == /* ]] || die "--builddir must be an absolute path: $BUILDDIR" 2
+  validate_selection
+}
+
+validate_selection() {
+  local s m
+  SELECTED=()
+  if [[ -z "$STAGES_SEL" ]]; then
+    SELECTED=("${STAGES[@]}")
+  else
+    for s in ${STAGES_SEL//,/ }; do
+      contains "$s" "${STAGES[@]}" || die "unknown stage: $s (known: ${STAGES[*]})" 2
+      SELECTED+=("$s")
+    done
+    # run in canonical order regardless of how they were listed
+    local ordered=()
+    for s in "${STAGES[@]}"; do
+      ! contains "$s" "${SELECTED[@]}" || ordered+=("$s")
+    done
+    SELECTED=("${ordered[@]}")
+  fi
+  for m in ${PG_SEL//,/ }; do
+    # shellcheck disable=SC2086  # PG_MAJORS is a space-separated list
+    contains "$m" $PG_MAJORS || die "invalid pg major: $m (allowed: $PG_MAJORS)" 2
+  done
+  effective_majors
+}
+
+# Sets EFFECTIVE_MAJORS (space separated, sorted). The neon stage always needs
+# PG 17 (walproposer-lib), so 17 is added when neon is selected.
+effective_majors() {
+  local majors
+  read -r -a majors <<<"${PG_SEL//,/ }"
+  if contains neon "${SELECTED[@]}" && ! contains 17 "${majors[@]}"; then
+    log_info "neon stage selected: adding postgres 17 to pg_majors (walproposer-lib)"
+    majors+=(17)
+  fi
+  EFFECTIVE_MAJORS="$(printf '%s\n' "${majors[@]}" | sort -un | tr '\n' ' ')"
+  EFFECTIVE_MAJORS="${EFFECTIVE_MAJORS% }"
+}
+
+stage_hash() {
+  local files paths
+  read -r -a paths <<<"$(stage_files "$1")"
+  mapfile -t files < <(expand_paths "${paths[@]}")
+  inputs_hash "repo=$REPO" "branch=$BRANCH" "pg_majors=$EFFECTIVE_MAJORS" \
+    "$ROOT/common/versions.sh" "${files[@]}"
+}
+
+# --- stages -----------------------------------------------------------
+# Stages append their produced files to STAGE_OUTPUTS. They run inside an
+# `if`, so chain commands with `|| return`.
+
+stage_builder_image() {
+  local image
+  image="$(builder_image_tag)"
+  if docker image inspect "$image" >/dev/null 2>&1; then
+    log_info "builder image $image already present"
+  else
+    log_info "building builder image $image"
+    build_builder_image || return 1
+  fi
+}
+
+stub() { log_info "stage $1: not implemented"; }
+stage_postgres() { stub postgres; }
+stage_neon() { stub neon; }
+stage_images() { stub images; }
+stage_test_l1() { stub test-l1; }
+stage_test_l2() { stub test-l2; }
+stage_test_l3() { stub test-l3; }
+
+# --- driver -----------------------------------------------------------
+
+stage_reason() {
+  local stage="$1" hash="$2"
+  if ((FORCE)); then echo forced
+  elif stage_is_current "$BUILDDIR/.stamps" "$stage" "$hash"; then echo current-skip
+  else echo stale
+  fi
+}
+
+run_stage() {
+  local stage="$1" hash="$2" log="$BUILDDIR/logs/$1.log" rc=0
+  STAGE_OUTPUTS=()
+  log_info "stage $stage: start (log: $log)"
+  if "$(stage_fn "$stage")" > >(tee "$log") 2>&1; then rc=0; else rc=$?; fi
+  wait $! 2>/dev/null || true
+  ((rc == 0)) || die "stage $stage failed, see $log"
+  stage_mark_done "$BUILDDIR/.stamps" "$stage" "$hash" "${STAGE_OUTPUTS[@]}"
+  log_info "stage $stage: done"
+}
+
+write_manifest() {
+  local image
+  image="$(builder_image_tag)"
+  prop_set "$BUILDDIR/build-all.properties" NEON_REPO "$REPO"
+  prop_set "$BUILDDIR/build-all.properties" NEON_REF "$BRANCH"
+  prop_set "$BUILDDIR/build-all.properties" BUILDER_IMAGE "$image"
+  "$ROOT/common/run-in-docker.sh" "$image" "$BUILDDIR" -- \
+    /packaging/common/write-manifest.sh /build
+}
+
+main() {
+  parse_args "$@"
+  if [[ -n "$HASH_OF" ]]; then
+    stage_files "$HASH_OF" >/dev/null || die "unknown stage: $HASH_OF" 2
+    stage_hash "$HASH_OF"
+    return 0
+  fi
+  log_info "effective pg_majors: $EFFECTIVE_MAJORS"
+  local stage hash reason ran=0
+  if ((DRY)); then
+    for stage in "${SELECTED[@]}"; do
+      hash="$(stage_hash "$stage")"
+      reason="$(stage_reason "$stage" "$hash")"
+      echo "would run: $stage ($reason)"
+    done
+    return 0
+  fi
+  mkdir -p "$BUILDDIR/logs" "$BUILDDIR/.stamps"
+  for stage in "${SELECTED[@]}"; do
+    hash="$(stage_hash "$stage")"
+    reason="$(stage_reason "$stage" "$hash")"
+    if [[ "$reason" == current-skip ]]; then
+      log_info "stage $stage: up to date, skipping"
+      continue
+    fi
+    run_stage "$stage" "$hash"
+    ran=1
+  done
+  if ((ran)); then
+    write_manifest
+  else
+    log_info "nothing to do"
+  fi
+}
+
+if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then
+  main "$@"
+fi

@@ -7,9 +7,7 @@ setup_file() {
   # shellcheck source=../../common/common-functions.sh
   source "$ROOT/common/common-functions.sh"
   IMAGE="$(builder_image_tag)"
-  docker build --build-arg "RUST_VERSION=$RUST_VERSION" \
-    --build-arg "DEBIAN_IMAGE=$DEBIAN_IMAGE" \
-    -t "$IMAGE" "$ROOT/docker/builder" >&3 2>&1
+  build_builder_image >&3 2>&1
   export IMAGE
 }
 

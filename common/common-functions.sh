@@ -171,3 +171,14 @@ builder_image_tag() {
   hash="$(inputs_hash "$root/docker/builder/Dockerfile" "$root/common/versions.sh")"
   printf 'neon-builder:trixie-%s\n' "${hash:0:12}"
 }
+
+# Builds the builder image if it does not exist yet. Needs RUST_VERSION and
+# DEBIAN_IMAGE (versions.sh). Echoes nothing; docker output goes to stdout.
+build_builder_image() {
+  local root image
+  root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+  image="$(builder_image_tag)"
+  docker build --build-arg "RUST_VERSION=$RUST_VERSION" \
+    --build-arg "DEBIAN_IMAGE=$DEBIAN_IMAGE" \
+    -t "$image" "$root/docker/builder"
+}

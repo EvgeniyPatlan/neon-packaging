@@ -1,0 +1,71 @@
+#!/usr/bin/env bash
+# Usage: write-manifest.sh BUILDDIR
+# Writes BUILDDIR/build-manifest.json from properties files and deb/ images/.
+# Absent data yields null / empty arrays. Needs jq (+ dpkg-deb for packages).
+set -euo pipefail
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck source=common/common-functions.sh
+source "$SCRIPT_DIR/common-functions.sh"
+
+[[ $# -eq 1 && -d "$1" ]] || die "usage: write-manifest.sh BUILDDIR" 2
+builddir="$1"
+
+# prop_or_null FILE KEY -> value or empty string
+prop_or_empty() { prop_get "$1" "$2" 2>/dev/null || true; }
+
+meta="$builddir/build-all.properties"
+neon_repo="$(prop_or_empty "$meta" NEON_REPO)"
+neon_ref="$(prop_or_empty "$meta" NEON_REF)"
+builder_image="$(prop_or_empty "$meta" BUILDER_IMAGE)"
+neon_sha="$(prop_or_empty "$builddir/neon.properties" NEON_SHA)"
+
+submodules='{}'
+for f in "$builddir"/neon-postgresql-*.properties; do
+  [[ -f "$f" ]] || continue
+  major="${f##*/neon-postgresql-}"
+  major="${major%.properties}"
+  sha="$(prop_or_empty "$f" PG_SHA)"
+  submodules="$(jq -c --arg k "$major" --arg v "$sha" '. + {($k): $v}' <<<"$submodules")"
+done
+
+packages='[]'
+for f in "$builddir"/deb/*.deb; do
+  [[ -f "$f" ]] || continue
+  name="$(dpkg-deb -f "$f" Package)"
+  version="$(dpkg-deb -f "$f" Version)"
+  sum="$(sha256sum <"$f" | cut -d' ' -f1)"
+  packages="$(jq -c --arg n "$name" --arg v "$version" --arg f "deb/${f##*/}" --arg s "$sum" \
+    '. + [{name:$n, version:$v, file:$f, sha256:$s}]' <<<"$packages")"
+done
+
+# images/NAME.tar[.gz]; the tag is read from optional images/NAME.tag.
+images='[]'
+for f in "$builddir"/images/*.tar "$builddir"/images/*.tar.gz; do
+  [[ -f "$f" ]] || continue
+  base="${f##*/}"
+  name="${base%%.tar*}"
+  tag=""
+  [[ ! -f "$builddir/images/$name.tag" ]] || tag="$(head -n1 "$builddir/images/$name.tag")"
+  images="$(jq -c --arg n "$name" --arg t "$tag" --arg f "images/$base" \
+    '. + [{name:$n, tag:(if $t=="" then null else $t end), file:$f}]' <<<"$images")"
+done
+
+tmp="$(mktemp "$builddir/.manifest.XXXXXX")"
+jq -n \
+  --arg repo "$neon_repo" --arg ref "$neon_ref" --arg sha "$neon_sha" \
+  --arg builder "$builder_image" --arg created "$(_timestamp)" \
+  --argjson sub "$submodules" --argjson pkgs "$packages" --argjson imgs "$images" \
+  '{
+    neon_repo: (if $repo=="" then null else $repo end),
+    neon_ref: (if $ref=="" then null else $ref end),
+    neon_sha: (if $sha=="" then null else $sha end),
+    pg_submodules: $sub,
+    packages: $pkgs,
+    images: $imgs,
+    builder_image: (if $builder=="" then null else $builder end),
+    created_at: $created
+  }' >"$tmp"
+chmod 644 "$tmp"
+mv "$tmp" "$builddir/build-manifest.json"
+log_info "wrote $builddir/build-manifest.json"
