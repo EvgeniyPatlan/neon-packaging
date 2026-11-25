@@ -5,9 +5,12 @@ setup() {
   BA="$ROOT/build-all.sh"
   WM="$ROOT/common/write-manifest.sh"
   T="$(mktemp -d "${TMPDIR:-/tmp}/ba.XXXXXX")"
+  source "$BATS_TEST_DIRNAME/fixtures/neon-repo.bash"
+  FIX="$T-neon"
+  make_neon_fixture "$FIX"
 }
 
-teardown() { rm -rf "$T"; }
+teardown() { rm -rf "$T" "$FIX"; }
 
 @test "--list_stages prints the 7 stages in order" {
   run "$BA" --list_stages
@@ -342,4 +345,51 @@ run_with_stage() {
   h1="$("$BA" --builddir="$T" --hash_of=test-l2 --stages=test-l2 --pg_majors=17)"
   h2="$("$BA" --builddir="$T" --hash_of=test-l2 --stages=test-l2 --pg_majors=16,17)"
   [ "$h1" != "$h2" ]
+}
+
+@test "moving the branch to a new commit makes the postgres stage stale" {
+  source "$ROOT/common/versions.sh"
+  source "$ROOT/common/common-functions.sh"
+  h="$("$BA" --builddir="$T" --hash_of=postgres)"
+  stage_mark_done "$T/.stamps" postgres "$h"
+  run "$BA" --builddir="$T" --dry_run --stages=postgres
+  [[ "$output" == *"would run: postgres (current-skip)"* ]]
+  advance_fixture "$FIX" main
+  run "$BA" --builddir="$T" --dry_run --stages=postgres
+  [[ "$output" == *"would run: postgres (stale)"* ]]
+}
+
+@test "a 40-hex --branch is used as is, without contacting the repo" {
+  run "$BA" --builddir="$T" --repo=/nonexistent/repo --branch=0123456789abcdef0123456789abcdef01234567 --hash_of=postgres
+  [ "$status" -eq 0 ]
+}
+
+@test "an unknown branch fails with a clear message" {
+  run "$BA" --builddir="$T" --dry_run --branch=no-such-branch
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"cannot resolve"*no-such-branch* ]]
+}
+
+@test "--list_stages does not resolve the ref" {
+  run "$BA" --builddir="$T" --repo=/nonexistent/repo --list_stages
+  [ "$status" -eq 0 ]
+}
+
+@test "resolve_ref prefers a branch over a tag and peels annotated tags" {
+  source "$ROOT/common/common-functions.sh"
+  git -C "$FIX" -c user.name=f -c user.email=f@example.invalid tag -a -m t v1 other
+  [ "$(resolve_ref "$FIX" v1)" = "$(git -C "$FIX" rev-parse other)" ]
+  [ "$(resolve_ref "$FIX" main)" = "$(git -C "$FIX" rev-parse main)" ]
+}
+
+@test "builder Dockerfile content changes the postgres, neon and images stage hashes" {
+  mkdir -p "$T/copy/docker"
+  cp -a "$ROOT/build-all.sh" "$ROOT/common" "$ROOT/postgres" "$ROOT/neon" "$ROOT/tests" "$T/copy/"
+  cp -a "$ROOT/docker/builder" "$ROOT/docker/storage" "$ROOT/docker/compute" "$ROOT/docker/tools" "$T/copy/docker/"
+  for s in postgres neon images; do
+    a="$("$T/copy/build-all.sh" --builddir="$T" --hash_of=$s)"
+    echo "# change-$s" >>"$T/copy/docker/builder/Dockerfile"
+    b="$("$T/copy/build-all.sh" --builddir="$T" --hash_of=$s)"
+    [ "$a" != "$b" ]
+  done
 }

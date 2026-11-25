@@ -31,9 +31,10 @@ USAGE
 stage_files() {
   case "$1" in
     builder-image) echo docker/builder/Dockerfile ;;
-    postgres) echo postgres build-all.sh common/common-functions.sh common/run-in-docker.sh ;;
-    neon) echo neon build-all.sh common/common-functions.sh common/run-in-docker.sh ;;
-    images) echo docker/storage docker/compute build-all.sh common ;;
+    postgres) echo postgres build-all.sh common/common-functions.sh common/run-in-docker.sh \
+      docker/builder/Dockerfile ;;
+    neon) echo neon docker/builder/Dockerfile build-all.sh common/common-functions.sh common/run-in-docker.sh ;;
+    images) echo docker/storage docker/compute docker/builder/Dockerfile build-all.sh common ;;
     test-l1) echo tests/level1-packages.sh tests/lib tests/lintian tests/level1.d common/versions.sh ;;
     test-l2) echo tests/level2-stack.sh tests/lib/level2-container.sh tests/lib/level2-cases.sh \
       tests/lib/run-group.sh tests/lib/case-emit.sh tests/lib/junit.sh tests/lib/majors.sh common/versions.sh \
@@ -87,6 +88,8 @@ parse_args() {
   done
   [[ "$BUILDDIR" == /* ]] || die "--builddir must be an absolute path: $BUILDDIR" 2
   validate_selection
+  # Stamps hash the commit, not the branch name: a moved branch must rebuild.
+  REF_SHA="$(resolve_ref "$REPO" "$BRANCH")"
 }
 
 validate_selection() {
@@ -148,7 +151,7 @@ stage_hash() {
   read -r -a paths <<<"$(stage_files "$1")"
   mapfile -t files < <(expand_paths "${paths[@]}")
   mapfile -t consumed < <(stage_consumes "$1")
-  inputs_hash "repo=$REPO" "branch=$BRANCH" "pg_majors=$EFFECTIVE_MAJORS" \
+  inputs_hash "repo=$REPO" "branch=$BRANCH" "ref_sha=$REF_SHA" "builder=$(builder_image_tag)" "pg_majors=$EFFECTIVE_MAJORS" \
     "$ROOT/common/versions.sh" "${files[@]}" "${consumed[@]}"
 }
 

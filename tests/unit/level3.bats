@@ -4,12 +4,15 @@
 setup() {
   ROOT="$(cd "$BATS_TEST_DIRNAME/../.." && pwd)"
   T="$(mktemp -d "${TMPDIR:-/tmp}/l3.XXXXXX")"
+  source "$BATS_TEST_DIRNAME/fixtures/neon-repo.bash"
+  FIX="$T-neon"
+  make_neon_fixture "$FIX"
   source "$ROOT/common/versions.sh"
   source "$ROOT/common/common-functions.sh"
   source "$ROOT/tests/lib/level3-lib.sh"
 }
 
-teardown() { rm -rf "$T"; }
+teardown() { rm -rf "$T" "$FIX"; }
 
 @test "normalize_majors is shared and works from tests/lib/majors.sh" {
   source "$ROOT/tests/lib/majors.sh"

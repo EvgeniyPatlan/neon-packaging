@@ -183,6 +183,27 @@ build_builder_image() {
     -t "$image" "$root/docker/builder"
 }
 
+# resolve_ref REPO REF -> echoes the commit sha REF points to in REPO. A
+# 40-hex REF is returned as is. Otherwise `git ls-remote` is asked and the
+# first match wins in this order: branch, peeled annotated tag, tag.
+resolve_ref() {
+  local repo="$1" ref="$2" out want sha
+  if [[ "$ref" =~ ^[0-9a-f]{40}$ ]]; then
+    printf '%s\n' "$ref"
+    return 0
+  fi
+  out="$(git ls-remote "$repo" "$ref" "refs/heads/$ref" "refs/tags/$ref" "refs/tags/$ref^{}" 2>/dev/null)" ||
+    die "cannot resolve '$ref': git ls-remote $repo failed" 1
+  for want in "refs/heads/$ref" "refs/tags/$ref^{}" "refs/tags/$ref"; do
+    sha="$(awk -v w="$want" '$2 == w { print $1; exit }' <<<"$out")"
+    if [[ -n "$sha" ]]; then
+      printf '%s\n' "$sha"
+      return 0
+    fi
+  done
+  die "cannot resolve '$ref' in $repo (no such branch or tag; use a branch, tag or 40-hex sha)" 1
+}
+
 # checkout_neon SRCROOT REPO BRANCH -> exports NEON_SRC NEON_SHA NEON_COUNT
 checkout_neon() {
   local root="$1" repo="$2" branch="$3" src="$1/neon" cur
