@@ -9,8 +9,10 @@ source "$ROOT/common/versions.sh"
 source "$ROOT/common/common-functions.sh"
 # shellcheck source=tests/lib/level3-lib.sh
 source "$ROOT/tests/lib/level3-lib.sh"
+# shellcheck source=extensions/lib/stage.sh
+source "$ROOT/extensions/lib/stage.sh"
 
-STAGES=(builder-image postgres neon images test-l1 test-l2 test-l3)
+STAGES=(builder-image postgres neon extensions images test-l1 test-l2 test-l3)
 
 usage() {
   cat <<USAGE
@@ -20,6 +22,7 @@ Usage: build-all.sh [options]
   --branch=REF         neon branch/tag/sha (default: $NEON_BRANCH)
   --pg_majors=A,B,..   postgres majors (default: ${PG_MAJORS// /,})
   --stages=a,b,..      stages to run (default: all)
+  --extensions=SEL     all, none or a,b,.. (closed over depends:; default: all)
   --force              ignore stamps, re-run every selected stage
   --dry_run            print what would run, execute nothing
   --list_stages        print the stage names and exit
@@ -34,6 +37,8 @@ stage_files() {
     postgres) echo postgres build-all.sh common/common-functions.sh common/run-in-docker.sh \
       docker/builder/Dockerfile ;;
     neon) echo neon docker/builder/Dockerfile build-all.sh common/common-functions.sh common/run-in-docker.sh ;;
+    extensions) echo extensions common/extensions.yaml common/common-functions.sh common/run-in-docker.sh \
+      docker/builder/Dockerfile build-all.sh ;;
     images) echo docker/storage docker/compute docker/builder/Dockerfile build-all.sh common ;;
     test-l1) echo tests/level1-packages.sh tests/lib tests/lintian tests/level1.d common/versions.sh ;;
     test-l2) echo tests/level2-stack.sh tests/lib/level2-container.sh tests/lib/level2-cases.sh \
@@ -69,7 +74,7 @@ contains() {
 
 parse_args() {
   BUILDDIR="$PWD/build" REPO="$NEON_REPO" BRANCH="$NEON_BRANCH"
-  PG_SEL="${PG_MAJORS// /,}" STAGES_SEL="" FORCE=0 DRY=0 HASH_OF=""
+  PG_SEL="${PG_MAJORS// /,}" STAGES_SEL="" FORCE=0 DRY=0 HASH_OF="" EXTENSIONS=all
   local arg
   for arg in "$@"; do
     case "$arg" in
@@ -78,6 +83,7 @@ parse_args() {
       --branch=*) BRANCH="${arg#*=}" ;;
       --pg_majors=*) PG_SEL="${arg#*=}" ;;
       --stages=*) STAGES_SEL="${arg#*=}" ;;
+      --extensions=*) EXTENSIONS="${arg#*=}" ;;
       --force) FORCE=1 ;;
       --dry_run) DRY=1 ;;
       --hash_of=*) HASH_OF="${arg#*=}" ;; # debugging/testing aid
@@ -113,16 +119,19 @@ validate_selection() {
     # shellcheck disable=SC2086  # PG_MAJORS is a space-separated list
     contains "$m" $PG_MAJORS || die "invalid pg major: $m (allowed: $PG_MAJORS)" 2
   done
+  validate_extensions_sel
   effective_majors
 }
 
 # Sets EFFECTIVE_MAJORS (space separated, sorted). The neon stage needs every
 # supported major (postgres_ffi compiles against v14..v17 headers and
 # neon-storage depends on all walredo packages), so selecting neon selects
-# all of PG_MAJORS.
+# all of PG_MAJORS. EXT_MAJORS (the extensions stage) is never widened.
 effective_majors() {
   local majors
   read -r -a majors <<<"${PG_SEL//,/ }"
+  EXT_MAJORS="$(printf '%s\n' "${majors[@]}" | sort -un | tr '\n' ' ')"
+  EXT_MAJORS="${EXT_MAJORS% }"
   if contains neon "${SELECTED[@]}"; then
     # shellcheck disable=SC2206  # PG_MAJORS is a space-separated list
     local all=($PG_MAJORS)
@@ -139,7 +148,8 @@ effective_majors() {
 stage_consumes() {
   case "$1" in
     neon) pg_dev_debs ;;
-    images) image_debs ;;
+    extensions) pg_dev_debs "$EXT_MAJORS" ;;
+    images) image_debs; ext_image_debs ;;
     test-l1 | test-l2) repo_debs ;;
     test-l3) image_artifacts ;;
     *) ;;
@@ -147,12 +157,13 @@ stage_consumes() {
 }
 
 stage_hash() {
-  local files paths consumed
+  local files paths consumed stage_majors="$EFFECTIVE_MAJORS" extra=()
+  if [[ "$1" == extensions ]]; then stage_majors="$EXT_MAJORS" extra=("extensions=$EXTENSIONS"); fi
   read -r -a paths <<<"$(stage_files "$1")"
   mapfile -t files < <(expand_paths "${paths[@]}")
   mapfile -t consumed < <(stage_consumes "$1")
-  inputs_hash "repo=$REPO" "branch=$BRANCH" "ref_sha=$REF_SHA" "builder=$(builder_image_tag)" "pg_majors=$EFFECTIVE_MAJORS" \
-    "$ROOT/common/versions.sh" "${files[@]}" "${consumed[@]}"
+  inputs_hash "repo=$REPO" "branch=$BRANCH" "ref_sha=$REF_SHA" "builder=$(builder_image_tag)" "pg_majors=$stage_majors" \
+    "${extra[@]}" "$ROOT/common/versions.sh" "${files[@]}" "${consumed[@]}"
 }
 
 # --- stages -----------------------------------------------------------
@@ -280,13 +291,14 @@ stage_postgres() {
 
 # --- neon -------------------------------------------------------------
 
-# pg_dev_debs -> echoes the neon-postgresql-NN-dev debs in repo/ that the neon
-# stage builds against (one per effective major; the literal expected name
-# when it is missing, so a later postgres build changes the hash).
+# pg_dev_debs [MAJORS] -> echoes the neon-postgresql-NN-dev debs in repo/ that
+# the neon and extensions stages build against (one per major, default the
+# effective majors; the literal expected name when it is missing, so a later
+# postgres build changes the hash).
 pg_dev_debs() {
   local nn version f
   shopt -s nullglob
-  for nn in $EFFECTIVE_MAJORS; do
+  for nn in ${1:-$EFFECTIVE_MAJORS}; do
     version="$(prop_get "$BUILDDIR/neon-postgresql-$nn.properties" VERSION 2>/dev/null || echo missing)"
     f=("$BUILDDIR/repo/neon-postgresql-$nn-dev_${version}-${DEB_RELEASE_PG}."*.deb)
     if ((${#f[@]} > 0)); then
@@ -335,6 +347,21 @@ stage_neon() {
     pkgs+=("neon-postgresql-$nn-neon" "neon-postgresql-$nn-walredo")
   done
   collect_debs neon "$version" "$DEB_RELEASE_NEON" "${pkgs[@]}"
+}
+
+# --- extensions -------------------------------------------------------
+# The stage itself is in extensions/lib/stage.sh.
+
+# ext_cmd TOOL NN ARG... -> sets BUILD_CMD to run extensions/TOOL
+# (extension_builder.sh or run-batch.sh) in the container for major NN.
+# EXT_MANIFEST_OVERRIDE (tests only) is passed on as EXT_MANIFEST.
+ext_cmd() {
+  local tool="$1" nn="$2"
+  shift 2
+  BUILD_CMD=(env "DEB_RELEASE_EXT=$DEB_RELEASE_EXT" "MAINTAINER=$MAINTAINER")
+  if [[ -n "${EXT_MANIFEST_OVERRIDE:-}" ]]; then BUILD_CMD+=("EXT_MANIFEST=$EXT_MANIFEST_OVERRIDE"); fi
+  BUILD_CMD+=("/packaging/extensions/$tool" --builddir=/build "--repo=$REPO" "--branch=$BRANCH"
+    "--ref_sha=$REF_SHA" "--pg_major=$nn" "$@")
 }
 
 # --- images -----------------------------------------------------------

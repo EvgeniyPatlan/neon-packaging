@@ -12,10 +12,10 @@ setup() {
 
 teardown() { rm -rf "$T" "$FIX"; }
 
-@test "--list_stages prints the 7 stages in order" {
+@test "--list_stages prints the 8 stages in order, extensions 4th" {
   run "$BA" --list_stages
   [ "$status" -eq 0 ]
-  [ "$output" = "$(printf '%s\n' builder-image postgres neon images test-l1 test-l2 test-l3)" ]
+  [ "$output" = "$(printf '%s\n' builder-image postgres neon extensions images test-l1 test-l2 test-l3)" ]
 }
 
 @test "unknown stage is rejected with status 2" {
@@ -38,7 +38,7 @@ teardown() { rm -rf "$T" "$FIX"; }
 @test "first dry run: every stage is stale" {
   run "$BA" --builddir="$T" --dry_run
   [ "$status" -eq 0 ]
-  for s in builder-image postgres neon images test-l1 test-l2 test-l3; do
+  for s in builder-image postgres neon extensions images test-l1 test-l2 test-l3; do
     [[ "$output" == *"would run: $s (stale)"* ]]
   done
 }
@@ -382,11 +382,11 @@ run_with_stage() {
   [ "$(resolve_ref "$FIX" main)" = "$(git -C "$FIX" rev-parse main)" ]
 }
 
-@test "builder Dockerfile content changes the postgres, neon and images stage hashes" {
+@test "builder Dockerfile content changes the postgres, neon, extensions and images stage hashes" {
   mkdir -p "$T/copy/docker"
-  cp -a "$ROOT/build-all.sh" "$ROOT/common" "$ROOT/postgres" "$ROOT/neon" "$ROOT/tests" "$T/copy/"
+  cp -a "$ROOT/build-all.sh" "$ROOT/common" "$ROOT/postgres" "$ROOT/neon" "$ROOT/extensions" "$ROOT/tests" "$T/copy/"
   cp -a "$ROOT/docker/builder" "$ROOT/docker/storage" "$ROOT/docker/compute" "$ROOT/docker/tools" "$T/copy/docker/"
-  for s in postgres neon images; do
+  for s in postgres neon extensions images; do
     a="$("$T/copy/build-all.sh" --builddir="$T" --hash_of=$s)"
     echo "# change-$s" >>"$T/copy/docker/builder/Dockerfile"
     b="$("$T/copy/build-all.sh" --builddir="$T" --hash_of=$s)"

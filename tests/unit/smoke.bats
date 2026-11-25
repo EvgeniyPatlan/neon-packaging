@@ -16,6 +16,6 @@
 
 @test "every docker run issued by the repo scripts carries the build label" {
   cd "$BATS_TEST_DIRNAME/../.."
-  run bash -c 'grep -rn --include=*.sh -E "docker run( |$)" build-all.sh common tests/*.sh tests/lib | grep -v "^[^:]*:[0-9]*: *#" | grep -v build_label | grep -v "log_info"'
+  run bash -c 'grep -rn --include=*.sh -E "docker run( |$)" build-all.sh common extensions tests/*.sh tests/lib | grep -v "^[^:]*:[0-9]*: *#" | grep -v build_label | grep -v "log_info"'
   [ -z "$output" ]
 }

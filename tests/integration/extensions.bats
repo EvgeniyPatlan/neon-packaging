@@ -5,25 +5,16 @@
 # install guard. The build dir persists under build/ so a re-run with
 # unchanged inputs skips the postgres stage via its stamp.
 #
-# The extensions stage of build-all.sh does not exist yet (Plan 2, Task 4);
-# ext_cmd and ext_deps_tag below stand in for it.
+# ext_build drives one extension_builder.sh through three_container_build with
+# build-all.sh's ext_cmd; the extensions stage itself is unit-tested
+# (tests/unit/extensions-stage.bats).
 
-# ext_cmd NAME NN FLAG... -> sets BUILD_CMD (called by three_container_build)
-ext_cmd() {
-  local name="$1" nn="$2"
-  shift 2
-  BUILD_CMD=(env "DEB_RELEASE_EXT=$DEB_RELEASE_EXT" "MAINTAINER=$MAINTAINER")
-  if [[ -n "${EXT_IT_MANIFEST:-}" ]]; then BUILD_CMD+=("EXT_MANIFEST=$EXT_IT_MANIFEST"); fi
-  BUILD_CMD+=(/packaging/extensions/extension_builder.sh --builddir=/build "--repo=$REPO"
-    "--branch=$BRANCH" "--ref_sha=$REF_SHA" "--name=$name" "--pg_major=$nn" "$@")
-}
-
-# ext_deps_tag NN BUILDER -> neon-deps:ext-NN-<hash of control template, builder, -dev deb>
-ext_deps_tag() {
-  local nn="$1" builder="$2" devs hash
-  EFFECTIVE_MAJORS="$nn"
-  mapfile -t devs < <(pg_dev_debs)
-  hash="$(inputs_hash "$ROOT/extensions/templates/pgxs/debian/control.in" "$builder" "${devs[@]}")"
+# it_deps_tag NN BUILDER -> neon-deps:ext-NN-<hash of control template, builder, -dev deb>
+# (computed before the sources exist, so it cannot hash the rendered control
+# as the stage's ext_deps_tag does)
+it_deps_tag() {
+  local nn="$1" builder="$2" hash
+  hash="$(inputs_hash "$ROOT/extensions/templates/pgxs/debian/control.in" "$builder" "$(pg_dev_debs "$nn")")"
   printf 'neon-deps:ext-%s-%s\n' "$nn" "${hash:0:12}"
 }
 
@@ -31,7 +22,7 @@ ext_deps_tag() {
 # subshell: sourcing build-all.sh turns on strict mode and sets globals)
 ext_build() (
   local name="$1" nn="$2" builder
-  EXT_IT_MANIFEST="${3:-}"
+  EXT_MANIFEST_OVERRIDE="${3:-}"
   # shellcheck source=../../build-all.sh
   source "$ROOT/build-all.sh"
   BUILDDIR="$B"
@@ -39,8 +30,8 @@ ext_build() (
   BRANCH="$(prop_get "$B/build-all.properties" NEON_REF)"
   REF_SHA="$(prop_get "$B/build-all.properties" NEON_REF_SHA)"
   builder="$(require_builder_image)"
-  three_container_build "extension $name $nn" "$builder" "$(ext_deps_tag "$nn" "$builder")" \
-    ext_cmd "$name" "$nn"
+  three_container_build "extension $name $nn" "$builder" "$(it_deps_tag "$nn" "$builder")" \
+    ext_cmd extension_builder.sh "$nn" "--name=$name"
 )
 
 setup_file() {

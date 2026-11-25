@@ -33,10 +33,10 @@ stage_timeouts() {
   [ "$names" = "$expected" ]
 }
 
-@test "per-stage timeouts: 60 120 240 60 and 60 for each test" {
+@test "per-stage timeouts: 60 120 240 240 60 and 60 for each test" {
   run stage_timeouts
   [ "$status" -eq 0 ]
-  [ "$output" = "$(printf '%s\n' 'builder-image 60' 'postgres 120' 'neon 240' 'images 60' 'test-l1 60' 'test-l2 60' 'test-l3 60')" ]
+  [ "$output" = "$(printf '%s\n' 'builder-image 60' 'postgres 120' 'neon 240' 'extensions 240' 'images 60' 'test-l1 60' 'test-l2 60' 'test-l3 60')" ]
 }
 
 @test "every parameter is declared and passed to build-all.sh" {
@@ -45,7 +45,7 @@ stage_timeouts() {
   done
   # each build-all.sh invocation (a sh step) passes every param
   n=$(jf_code | grep -c -e '--stages=')
-  [ "$n" -eq 7 ]
+  [ "$n" -eq 8 ]
   for pat in '--repo="\$NEON_REPO"' '--branch="\$NEON_BRANCH"' '\$FORCE_ARG'; do
     [ "$(jf_code | grep -c -e "$pat")" -ge "$n" ]
   done
