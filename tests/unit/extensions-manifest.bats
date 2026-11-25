@@ -27,7 +27,7 @@ setup() {
   for pair in bad-sha:source.sha256 bad-major:pg_majors unknown-depends:depends \
     cycle:depends control-null:skip_create bad-type:type bad-patch:patches \
     test-not-map:test dup-major:pg_majors dup-package:package bad-url:source.url \
-    bad-url-dollar:source.url bad-url-newline:source.url; do
+    bad-url-dollar:source.url bad-url-newline:source.url no-license:license bad-license:license; do
     f="${pair%%:*}"
     field="${pair##*:}"
     run ext_validate "$FX/$f.yaml"
@@ -199,4 +199,23 @@ setup() {
   [ "$status" -ne 0 ]
   [[ "$output" == *"unknown extension 'a'"* ]]
   [[ "$output" != *"bad array subscript"* ]]
+}
+
+@test "license must name one of the texts in extensions/templates/licenses" {
+  run ext_validate "$FX/bad-license.yaml"
+  [[ "$output" == *'license: "WTFPL" has no text in extensions/templates/licenses'* ]]
+  [[ "$output" == *Apache-2.0*BSD-3-Clause*GPL-3+*MIT*MPL-2.0*PostgreSQL* ]]
+  run ext_validate "$FX/no-license.yaml"
+  [[ "$output" == *"license: required"* ]]
+}
+
+@test "every license text is a DEP-5 License body: indented lines, ' .' for blank ones" {
+  local f
+  for f in "$ROOT"/extensions/templates/licenses/*; do
+    [ -s "$f" ]
+    run grep -vnE '^ (\.|.*[^[:space:]].*)$' "$f"
+    [ "$status" -eq 1 ]
+    run grep -n '^ \.' "$f"
+    [ "$status" -eq 0 ]
+  done
 }

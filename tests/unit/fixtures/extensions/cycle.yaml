@@ -2,6 +2,7 @@ extensions:
   a:
     version: "1.0"
     source: {url: https://example.invalid/a.tar.gz, sha256: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa}
+    license: PostgreSQL
     type: pgxs
     pg_majors: [14, 15, 16, 17]
     control: a
@@ -10,6 +11,7 @@ extensions:
   b:
     version: "1.0"
     source: {url: https://example.invalid/b.tar.gz, sha256: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa}
+    license: PostgreSQL
     type: pgxs
     pg_majors: [14, 15, 16, 17]
     control: b

@@ -15,6 +15,9 @@ _EXT_LIB_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 _ext_err() { printf 'ERROR: %s\n' "$*" >&2; }
 
+# One DEP-5 License body per file, named by its short license name (manifest `license:`).
+_EXT_LICENSE_DIR="$_EXT_LIB_DIR/../templates/licenses"
+
 # Ensure PG_MAJORS is set (space-separated).
 _ext_need_majors() {
   if [ -z "${PG_MAJORS:-}" ] && [ -f "$_EXT_LIB_DIR/../../common/versions.sh" ]; then
@@ -37,7 +40,8 @@ _ext_json() {
 # shellcheck disable=SC2016  # jq program, not shell
 _EXT_PKG_JQ='def pkgname($n; $e): (if ($e | type) == "object" then $e.package else null end) // ($n | ascii_downcase | gsub("_"; "-"));'
 
-# jq program: one "name: problem" line per violation. Arg $pgm = array of majors.
+# jq program: one "name: problem" line per violation. Args: $pgm = array of
+# majors, $lic = array of the license names that have a text in _EXT_LICENSE_DIR.
 # shellcheck disable=SC2016  # jq program, not shell
 _EXT_VALIDATE_JQ='
 def isstr: type == "string";
@@ -56,7 +60,7 @@ def patch_probs($n):
   if type != "array" then ["patches: must be a list"]
   else [ .[] | select((isstr and (test("^compute/patches/[^/]+\\.patch$") or test("^overrides/\($n)/patches/[^/]+\\.patch$"))) | not)
          | "patches: \(tojson) must be compute/patches/*.patch or overrides/\($n)/patches/*.patch" ] end;
-def known: ["version","source","extra_sources","type","pg_majors","per_major","package","control",
+def known: ["version","source","extra_sources","type","license","pg_majors","per_major","package","control",
             "must_have","trusted","release","make_args","build_depends","runtime_depends",
             "depends","patches","test"];
 if (.extensions | type) != "object" then "<top>: extensions must be a map"
@@ -76,6 +80,9 @@ else
                | (src_probs("extra_sources[\($i)]")[]),
                  (if (.dest | isstr and length > 0 and (startswith("/") | not) and (test("(^|/)\\.\\.(/|$)") | not)) then empty
                   else "extra_sources[\($i)].dest: must be a relative path without .." end)) end),
+        (if ($e | has("license") | not) then "license: required"
+         elif ($e.license | isstr) and ($lic | index($e.license)) != null then empty
+         else "license: \($e.license | tojson) has no text in extensions/templates/licenses (one of \($lic | join(" ")))" end),
         (if $e.type == "pgxs" then empty
          elif ($e | has("type")) then "type: \($e.type | tojson) not supported yet (only pgxs)"
          else "type: required" end),
@@ -160,7 +167,7 @@ _ext_cycle_check() {
 
 # ext_validate FILE
 ext_validate() {
-  local file="${1:?usage: ext_validate FILE}" json out rc=0 pgm
+  local file="${1:?usage: ext_validate FILE}" json out rc=0 pgm lic
   _ext_need_majors || return 1
   if ! json="$(_ext_json "$file" 2>&1)"; then
     printf '%s: <file>: cannot parse YAML: %s\n' "$file" "$json"
@@ -168,7 +175,8 @@ ext_validate() {
   fi
   # shellcheck disable=SC2086  # PG_MAJORS is a space-separated list
   pgm="$(printf '%s\n' $PG_MAJORS | jq -R . | jq -sc .)"
-  out="$(jq -r --argjson pgm "$pgm" "$_EXT_PKG_JQ $_EXT_VALIDATE_JQ" <<<"$json")" || return 1
+  lic="$(find "$_EXT_LICENSE_DIR" -mindepth 1 -maxdepth 1 -type f -printf '%f\n' 2>/dev/null | LC_ALL=C sort | jq -R . | jq -sc .)"
+  out="$(jq -r --argjson pgm "$pgm" --argjson lic "$lic" "$_EXT_PKG_JQ $_EXT_VALIDATE_JQ" <<<"$json")" || return 1
   if [ -n "$out" ]; then
     while IFS= read -r line; do printf '%s: %s\n' "$file" "$line"; done <<<"$out"
     rc=1

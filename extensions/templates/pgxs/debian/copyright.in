@@ -3,17 +3,9 @@ Upstream-Name: @NAME@
 Source: @SOURCE_URL@
 
 Files: *
-Copyright: the @NAME@ authors
-License: see-upstream
- The licence is the one shipped with the @NAME@ sources. Those sources are in
- the original tarball of this source package.
+Copyright: the @NAME@ authors (see the upstream sources in the orig tarball)
+License: @LICENSE@
 
 Files: debian/*
 Copyright: 2026, Neon Packaging
 License: PostgreSQL
-
-License: PostgreSQL
- Permission to use, copy, modify, and distribute this software and its
- documentation for any purpose, without fee, and without a written agreement
- is hereby granted, provided that the above copyright notice and this
- paragraph appear in all copies.

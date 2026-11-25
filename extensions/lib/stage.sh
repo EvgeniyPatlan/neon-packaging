@@ -80,7 +80,7 @@ ext_sub_hash() {
   local name="$1" nn="$2" builder="$3" entry f files args=()
   entry="$(awk -F'\t' -v n="$name" -v nn="$nn" '$1 == n && $2 == nn { print $3 }' "$BUILDDIR/extensions/entry-hashes.tsv")"
   [[ -n "$entry" ]] || die "extensions: no entry hash for $name v$nn in entry-hashes.tsv"
-  mapfile -t files < <(expand_paths extensions/templates/pgxs "extensions/overrides/$name" \
+  mapfile -t files < <(expand_paths extensions/templates/pgxs extensions/templates/licenses "extensions/overrides/$name" \
     extensions/extension_builder.sh extensions/run-batch.sh extensions/lib/manifest.sh \
     common/common-functions.sh common/versions.sh)
   for f in "${files[@]}"; do args+=("path=${f#"$ROOT"/}" "$f"); done

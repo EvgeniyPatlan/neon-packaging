@@ -26,6 +26,7 @@ source "$SCRIPT_DIR/lib/manifest.sh"
 : "${EXT_MANIFEST:=$ROOT/common/extensions.yaml}"
 : "${EXT_OVERRIDES_DIR:=$SCRIPT_DIR/overrides}"
 TEMPLATE_DIR="$SCRIPT_DIR/templates/pgxs/debian"
+LICENSE_DIR="$SCRIPT_DIR/templates/licenses"
 # Fixed mtime for every tarball member, so the orig tarball is reproducible.
 TARBALL_MTIME=946684800
 
@@ -90,11 +91,15 @@ load_entry() {
   CONTROL="$(entry_field '.control // empty')"
   TRUSTED="$(entry_field '.trusted | if type == "boolean" then tostring else "invalid" end')"
   MAKE_ARGS="$(entry_field '.make_args // ""')"
+  LICENSE="$(entry_field '.license // empty')"
 
   [[ "$TRUSTED" != invalid ]] || ext_die "trusted must be a boolean (true or false), got $(entry_field '.trusted | tojson')"
   [[ "$(entry_field '.type')" == pgxs ]] || ext_die "unsupported type '$(entry_field '.type')' (only pgxs)"
   [[ "$VERSION" =~ ^[0-9][A-Za-z0-9.+~]*$ ]] || ext_die "invalid version '$VERSION'"
   [[ "$RELEASE" =~ ^[0-9]+$ ]] || ext_die "invalid release '$RELEASE'"
+  [[ -n "$LICENSE" ]] || ext_die "license is required (one of: $(find "$LICENSE_DIR" -mindepth 1 -maxdepth 1 -type f -printf '%f ' | sort))"
+  [[ "$LICENSE" =~ ^[A-Za-z0-9][A-Za-z0-9.+-]*$ && -f "$LICENSE_DIR/$LICENSE" ]] ||
+    ext_die "license '$LICENSE' has no text in $LICENSE_DIR"
   [[ -z "$CONTROL" || "$CONTROL" =~ ^[A-Za-z0-9_-]+$ ]] || ext_die "invalid control name '$CONTROL'"
   if [[ "$TRUSTED" == true && -z "$CONTROL" ]]; then ext_die "trusted needs a control name"; fi
   # make_args lands verbatim in a make recipe: no shell or make metacharacters.
@@ -264,6 +269,17 @@ homepage_line() {
   fi
 }
 
+# append_license_texts FILE -> the standalone License stanzas of the debian
+# copyright: the entry's license, then PostgreSQL (debian/*) unless the same
+append_license_texts() {
+  local f="$1" l names=("$LICENSE")
+  [[ "$LICENSE" == PostgreSQL ]] || names+=(PostgreSQL)
+  for l in "${names[@]}"; do
+    printf '\nLicense: %s\n' "$l" >>"$f"
+    cat "$LICENSE_DIR/$l" >>"$f"
+  done
+}
+
 # render_debian DEST -> the debian/ tree for this entry merged into DEST
 render_debian() {
   local dest="$1" tmp build_deps="" ext_deps="" runtime_deps="" d
@@ -281,12 +297,14 @@ render_debian() {
   render_template "$TEMPLATE_DIR" "$tmp" "PRODUCT=$PRODUCT" "PG_MAJOR=$PG_MAJOR" \
     "NAME=$EXT_NAME" "VERSION=$VERSION" "MAINTAINER=$MAINTAINER" \
     "SOURCE_URL=$(entry_field '.source.url')" "HOMEPAGE_LINE=$(homepage_line)" "BUILD_DEPS=$build_deps" \
+    "LICENSE=$LICENSE" \
     "EXT_DEPS=$ext_deps" "RUNTIME_DEPS=$runtime_deps" "MAKE_ARGS=$MAKE_ARGS" \
     "TRUSTED_STEP=$(trusted_step)"
   # an empty HOMEPAGE_LINE leaves two blank lines between the stanzas: squeeze them
   cat -s "$tmp/control.in" >"$tmp/control"
   rm -f "$tmp/control.in"
   mv "$tmp/copyright.in" "$tmp/copyright"
+  append_license_texts "$tmp/copyright"
   mv "$tmp/lintian-overrides.in" "$tmp/$PRODUCT.lintian-overrides"
   printf 'opt/neon/v%s\n' "$PG_MAJOR" >"$tmp/$PRODUCT.install"
   if [[ -d "$EXT_OVERRIDES_DIR/$EXT_NAME/debian" ]]; then

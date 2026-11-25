@@ -6,6 +6,8 @@
 #   source         {url, sha256}; sha256 is of the downloaded file
 #   extra_sources  [{url, sha256, dest}]; dest is relative to the source root
 #   type           pgxs (only supported type)
+#   license        short license name of the upstream sources at this version; must have a
+#                  DEP-5 text in extensions/templates/licenses/ (rendered into debian/copyright)
 #   pg_majors      subset of PG_MAJORS (common/versions.sh)
 #   per_major      {NN: {version?, source?, patches?}} deep-merged for major NN
 #   package        default: name lowercased, _ -> -
@@ -31,6 +33,7 @@ extensions:
       - url: https://github.com/pgvector/pgvector/raw/refs/tags/v0.7.4/sql/vector.sql
         sha256: 10218d05dc02299562252a9484775178b14a1d8edb92a2d1672ef488530f7778
         dest: sql/vector--0.7.4.sql
+    license: PostgreSQL
     type: pgxs
     pg_majors: [14, 15, 16, 17]
     control: vector
@@ -47,6 +50,7 @@ extensions:
     source:
       url: https://github.com/ossc-db/pg_hint_plan/archive/refs/tags/REL17_1_7_0.tar.gz
       sha256: 06dd306328c67a4248f48403c50444f30959fb61ebe963248dbc2afb396fe600
+    license: BSD-3-Clause
     type: pgxs
     pg_majors: [14, 15, 16, 17]
     # Upstream's test-only patches (pg_hint_plan_v16/v17.patch) are deliberately not applied.
@@ -79,6 +83,7 @@ extensions:
     source:
       url: https://github.com/knizhnik/online_advisor/archive/refs/tags/1.0.tar.gz
       sha256: 37dcadf8f7cc8d6cc1f8831276ee245b44f1b0274f09e511e47a67738ba9ed0f
+    license: PostgreSQL
     type: pgxs
     # Upstream builds it for v17 only.
     pg_majors: [17]

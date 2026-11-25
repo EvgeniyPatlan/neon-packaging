@@ -38,6 +38,7 @@ extensions:
     pg_majors: [16, 17]
     control: ext
     trusted: true
+    license: PostgreSQL
     make_args: 'OPTFLAGS=""'
     patches:
       - compute/patches/b.patch
@@ -51,6 +52,7 @@ extensions:
     package: bee
     control: b
     trusted: false
+    license: MIT
     depends: [a]
     runtime_depends: [python3]
     build_depends: [libfoo-dev]
@@ -61,6 +63,7 @@ extensions:
     pg_majors: [16]
     control: ext
     trusted: false
+    license: GPL-3+
 YAML
   export EXT_MANIFEST="$T/m.yaml" EXT_OVERRIDES_DIR="$T/ov"
   W="$T/w"
@@ -286,6 +289,43 @@ render() {
   grep -qx 'dir-or-file-in-opt' <(grep -v '^#' "$T/debian/neon-postgresql-17-a.lintian-overrides")
   grep -q 'Upstream-Name: a' "$T/debian/copyright"
   [ ! -e "$T/debian/control.in" ]
+}
+
+# copyright_stanzas FILE -> the standalone "License: X" stanza names, one per line
+copyright_stanzas() { awk 'BEGIN { RS = "" } /^License: / { split($0, l, "\n"); print substr(l[1], 10) }' "$1"; }
+
+@test "copyright: DEP-5 with the entry's license and its full text" {
+  render a
+  c="$T/debian/copyright"
+  run grep -c 'see-upstream' "$c"
+  [ "$output" = 0 ]
+  [ "$(head -n1 "$c")" = "Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/" ]
+  # Files: * and Files: debian/* both PostgreSQL, so one text
+  [ "$(awk 'BEGIN { RS = "" } /^Files: \*\n/' "$c" | grep '^License:')" = "License: PostgreSQL" ]
+  [ "$(copyright_stanzas "$c")" = "PostgreSQL" ]
+  grep -q '^ IN NO EVENT SHALL THE COPYRIGHT HOLDERS BE LIABLE' "$c"
+  grep -q 'MODIFICATIONS\.$' "$c"
+  [ "$(grep -c '@[A-Z_]*@' "$c")" -eq 0 ]
+}
+
+@test "copyright: a non-PostgreSQL license adds its text next to the debian/* PostgreSQL one" {
+  render b
+  c="$T/debian/copyright"
+  [ "$(awk 'BEGIN { RS = "" } /^Files: \*\n/' "$c" | grep '^License:')" = "License: MIT" ]
+  [ "$(copyright_stanzas "$c" | paste -sd,)" = "MIT,PostgreSQL" ]
+  grep -q '^ Permission is hereby granted, free of charge' "$c"
+  diff <(awk 'BEGIN { RS = "" } /^License: MIT\n/' "$c" | tail -n +2) "$ROOT/extensions/templates/licenses/MIT"
+}
+
+@test "license: missing or without a text dies naming it" {
+  sed -i '0,/    license: PostgreSQL/{/    license: PostgreSQL/d}' "$T/m.yaml"
+  run build a --get_sources=1
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"license"* ]]
+  sed -i 's/    license: MIT/    license: WTFPL/' "$T/m.yaml"
+  run build b --get_sources=1
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"license 'WTFPL'"* ]]
 }
 
 @test "overrides/<name>/debian is copied over the rendered tree last" {
