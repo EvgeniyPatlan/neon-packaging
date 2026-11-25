@@ -1,0 +1,258 @@
+#!/usr/bin/env bash
+# Extension manifest query library. Source it; sourcing has no side effects.
+# Needs yq (mikefarah v4) and jq, so it runs in the tools or builder image only.
+# Functions: ext_validate, ext_entry_json, ext_plan, ext_entry_hashes.
+# Errors go to stderr; functions return non-zero rather than exiting.
+
+_EXT_LIB_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+
+_ext_err() { printf 'ERROR: %s\n' "$*" >&2; }
+
+# Ensure PG_MAJORS is set (space-separated).
+_ext_need_majors() {
+  if [ -z "${PG_MAJORS:-}" ] && [ -f "$_EXT_LIB_DIR/../../common/versions.sh" ]; then
+    # shellcheck disable=SC1091
+    source "$_EXT_LIB_DIR/../../common/versions.sh"
+  fi
+  [ -n "${PG_MAJORS:-}" ] || { _ext_err "PG_MAJORS is not set"; return 1; }
+}
+
+# _ext_json FILE: the manifest as JSON on stdout.
+_ext_json() { yq -o=json '.' "$1"; }
+
+# jq program: one "name: problem" line per violation. Arg $pgm = array of majors.
+# shellcheck disable=SC2016  # jq program, not shell
+_EXT_VALIDATE_JQ='
+def isstr: type == "string";
+def sha: isstr and test("^[0-9a-f]{64}$");
+def debname: isstr and test("^[a-z0-9][a-z0-9+.-]*$");
+def strlist(f): type == "array" and all(.[]; f);
+def src_probs($p):
+  if type != "object" then ["\($p): must be a map {url, sha256}"]
+  else
+    [ (if (.url | isstr and length > 0) then empty else "\($p).url: must be a non-empty string" end),
+      (if (.sha256 | sha) then empty else "\($p).sha256: must be 64 lowercase hex chars" end) ]
+  end;
+def patch_probs($n):
+  if type != "array" then ["patches: must be a list"]
+  else [ .[] | select((isstr and (test("^compute/patches/[^/]+\\.patch$") or test("^overrides/\($n)/patches/[^/]+\\.patch$"))) | not)
+         | "patches: \(tojson) must be compute/patches/*.patch or overrides/\($n)/patches/*.patch" ] end;
+def known: ["version","source","extra_sources","type","pg_majors","per_major","package","control",
+            "must_have","trusted","release","make_args","build_depends","runtime_depends",
+            "depends","patches","test"];
+if (.extensions | type) != "object" then "<top>: extensions must be a map"
+else
+  .extensions as $x
+  | $x | to_entries[] | .key as $n | .value as $e
+  | ( if ($n | test("^[a-z0-9][a-z0-9_-]*$") | not) then ["name: must match ^[a-z0-9][a-z0-9_-]*$"] else [] end )
+    + ( if ($e | type) != "object" then ["entry: must be a map"] else
+      [ ($e | keys[] | select(. as $k | known | index($k) | not) | "\(.): unknown field"),
+        (if ($e.version | isstr and test("^[0-9][A-Za-z0-9.+~]*$")) then empty
+         else "version: must be a string matching ^[0-9][A-Za-z0-9.+~]*$" end),
+        (if ($e | has("source")) then ($e.source | src_probs("source")[]) else "source: required" end),
+        (if ($e | has("extra_sources") | not) then empty
+         elif ($e.extra_sources | type) != "array" then "extra_sources: must be a list"
+         else ($e.extra_sources | to_entries[] | .key as $i | .value
+               | (src_probs("extra_sources[\($i)]")[]),
+                 (if (.dest | isstr and length > 0 and (startswith("/") | not) and (test("(^|/)\\.\\.(/|$)") | not)) then empty
+                  else "extra_sources[\($i)].dest: must be a relative path without .." end)) end),
+        (if $e.type == "pgxs" then empty
+         elif ($e | has("type")) then "type: \($e.type | tojson) not supported yet (only pgxs)"
+         else "type: required" end),
+        (if ($e.pg_majors | type) == "array" and ($e.pg_majors | length) > 0
+         then ($e.pg_majors[] | tostring | select(. as $m | $pgm | index($m) | not)
+               | "pg_majors: \(.) is not one of \($pgm | join(" "))")
+         else "pg_majors: must be a non-empty list" end),
+        (if ($e | has("per_major") | not) then empty
+         elif ($e.per_major | type) != "object" then "per_major: must be a map"
+         else ($e.per_major | to_entries[] | .key as $k | .value as $v
+               | (if ($pgm | index($k)) and (($e.pg_majors // []) | map(tostring) | index($k)) then empty
+                  else "per_major.\($k): not in pg_majors" end),
+                 (if ($v | type) != "object" then "per_major.\($k): must be a map"
+                  else ($v | keys[] | select(. as $f | ["version","source","patches"] | index($f) | not)
+                        | "per_major.\($k).\(.): not allowed (version, source, patches only)"),
+                       (if ($v | has("version")) and ($v.version | isstr and test("^[0-9][A-Za-z0-9.+~]*$") | not)
+                        then "per_major.\($k).version: invalid" else empty end),
+                       (if ($v | has("source")) then ($v.source | src_probs("per_major.\($k).source")[]) else empty end),
+                       (if ($v | has("patches")) then ($v.patches | patch_probs($n)[]) else empty end)
+                  end)) end),
+        (if ($e | has("package")) and ($e.package | debname | not) then "package: invalid Debian package name" else empty end),
+        (if ($e | has("control") | not) then "control: required (use null for none)"
+         elif ($e.control == null) then
+           (if ($e.test.skip_create // "" | isstr and length > 0) then empty
+            else "test.skip_create: required when control is null" end)
+         elif ($e.control | isstr and length > 0) then empty
+         else "control: must be a string or null" end),
+        (if ($e | has("must_have")) and (($e.must_have | type) != "boolean") then "must_have: must be a boolean" else empty end),
+        (if ($e.trusted | type) != "boolean" then "trusted: required boolean" else empty end),
+        (if ($e | has("release")) and (($e.release | type) != "number" or ($e.release | floor) != $e.release)
+         then "release: must be an integer" else empty end),
+        (if ($e | has("make_args")) and (($e.make_args | isstr) | not) then "make_args: must be a string" else empty end),
+        (("build_depends","runtime_depends") as $f
+         | if ($e | has($f)) and (($e[$f] | strlist(debname)) | not) then "\($f): must be a list of Debian package names" else empty end),
+        (if ($e | has("depends")) then
+           (if ($e.depends | strlist(isstr)) | not then "depends: must be a list of names"
+            else ($e.depends[] | select(. as $d | $x | has($d) | not) | "depends: unknown extension \(.)") end)
+         else empty end),
+        (if ($e | has("patches")) then ($e.patches | patch_probs($n)[]) else empty end),
+        (if ($e | has("test")) then
+           (if ($e.test | type) != "object" then "test: must be a map"
+            else ($e.test | keys[] | select(. as $k | ["preload","skip_create"] | index($k) | not) | "test.\(.): unknown field") ,
+                 (($e.test | to_entries[] | select(.value | isstr | not)) | "test.\(.key): must be a string") end)
+         else empty end)
+      ] end )
+  | .[] | "\($n): \(.)"
+end'
+
+# _ext_cycle_problems NAMED_DEPS_TSV: prints one line naming the nodes stuck in/behind a cycle.
+# Input rows: name<TAB>comma-deps (unknown deps are ignored here).
+_ext_cycle_check() {
+  local -A deps=() done_=()
+  local n d progress remaining
+  while IFS=$'\t' read -r n d; do
+    [ -n "$n" ] && deps[$n]="${d:-}"
+  done
+  while :; do
+    progress=0
+    for n in "${!deps[@]}"; do
+      [ -n "${done_[$n]:-}" ] && continue
+      local ok=1 dd
+      for dd in ${deps[$n]//,/ }; do
+        [ -n "${deps[$dd]+x}" ] || continue
+        [ -n "${done_[$dd]:-}" ] || { ok=0; break; }
+      done
+      if [ "$ok" = 1 ]; then done_[$n]=1; progress=1; fi
+    done
+    [ "$progress" = 1 ] || break
+  done
+  remaining=()
+  for n in "${!deps[@]}"; do [ -n "${done_[$n]:-}" ] || remaining+=("$n"); done
+  [ "${#remaining[@]}" -eq 0 ] && return 0
+  mapfile -t remaining < <(printf '%s\n' "${remaining[@]}" | LC_ALL=C sort)
+  printf '%s: depends: cycle involving %s\n' "${remaining[0]}" "${remaining[*]}"
+  return 1
+}
+
+# ext_validate FILE
+ext_validate() {
+  local file="${1:?usage: ext_validate FILE}" json out rc=0 pgm
+  _ext_need_majors || return 1
+  if ! json="$(_ext_json "$file" 2>&1)"; then
+    printf '%s: <file>: cannot parse YAML: %s\n' "$file" "$json"
+    return 1
+  fi
+  # shellcheck disable=SC2086  # PG_MAJORS is a space-separated list
+  pgm="$(printf '%s\n' $PG_MAJORS | jq -R . | jq -sc .)"
+  out="$(jq -r --argjson pgm "$pgm" "$_EXT_VALIDATE_JQ" <<<"$json")" || return 1
+  if [ -n "$out" ]; then
+    while IFS= read -r line; do printf '%s: %s\n' "$file" "$line"; done <<<"$out"
+    rc=1
+  fi
+  out="$(jq -r '(.extensions // {}) | if type == "object" then to_entries[] | "\(.key)\t\((.value.depends? // []) | if type == "array" then map(tostring) | join(",") else "" end)" else empty end' <<<"$json" | _ext_cycle_check)" || {
+    printf '%s: %s\n' "$file" "$out"
+    rc=1
+  }
+  return "$rc"
+}
+
+# ext_entry_json FILE NAME NN: merged entry for major NN as compact JSON with sorted keys.
+ext_entry_json() {
+  local file="${1:?usage: ext_entry_json FILE NAME NN}" name="${2:?}" nn="${3:?}"
+  _ext_json "$file" | jq -cS --arg n "$name" --arg nn "$nn" '
+    .extensions[$n] as $e
+    | if $e == null then error("unknown extension \($n)")
+      elif (($e.pg_majors // []) | map(tostring) | index($nn)) == null then halt_error(1)
+      else (($e | del(.per_major)) * (($e.per_major // {})[$nn] // {}))
+      end' 2>/dev/null
+}
+
+# _ext_rows FILE: TSV of every entry, columns as ext_plan (name pkg majors depends must control preload skip).
+_ext_rows() {
+  _ext_json "$1" | jq -r '
+    def d: if . == null or . == "" then "-" else . end;
+    .extensions | to_entries[] | .key as $n | .value as $e
+    | [ $n,
+        ($e.package // ($n | ascii_downcase | gsub("_"; "-"))),
+        (($e.pg_majors // []) | map(tostring) | join(" ") | d),
+        (($e.depends // []) | join(",") | d),
+        (if $e.must_have == true then "1" else "0" end),
+        ($e.control | d),
+        ($e.test.preload | d),
+        ($e.test.skip_create | d) ] | @tsv'
+}
+
+# ext_plan FILE SELECTION   (all | none | a,b)
+ext_plan() {
+  local file="${1:?usage: ext_plan FILE SELECTION}" sel="${2:?}"
+  local -A row=() dep=() want=() emitted=()
+  local -a names=() order=() stack=()
+  local n d line deps picked cand ok x
+  while IFS= read -r line; do
+    n="${line%%$'\t'*}"
+    names+=("$n")
+    row[$n]="$line"
+    IFS=$'\t' read -r _ _ _ deps _ <<<"$line"
+    dep[$n]="$deps"
+  done < <(_ext_rows "$file") || return 1
+  mapfile -t names < <(printf '%s\n' "${names[@]}" | LC_ALL=C sort)
+
+  case "$sel" in
+    none) return 0 ;;
+    all) stack=("${names[@]}") ;;
+    *)
+      IFS=, read -r -a stack <<<"$sel"
+      for n in "${stack[@]}"; do
+        if [ -z "$n" ] || [ -z "${row[$n]+x}" ]; then
+          _ext_err "unknown extension '$n'; valid names: ${names[*]}"
+          return 1
+        fi
+      done
+      ;;
+  esac
+  while [ "${#stack[@]}" -gt 0 ]; do
+    n="${stack[-1]}"
+    unset 'stack[-1]'
+    [ -n "${want[$n]:-}" ] && continue
+    want[$n]=1
+    [ "${dep[$n]}" = "-" ] && continue
+    IFS=, read -r -a cand <<<"${dep[$n]}"
+    for d in "${cand[@]}"; do
+      [ -n "${row[$d]+x}" ] || { _ext_err "$n depends on unknown extension '$d'"; return 1; }
+      stack+=("$d")
+    done
+  done
+
+  # Kahn's algorithm; always take the alphabetically smallest ready node.
+  local total=0
+  for n in "${names[@]}"; do [ -n "${want[$n]:-}" ] && total=$((total + 1)); done
+  while [ "${#order[@]}" -lt "$total" ]; do
+    picked=""
+    for n in "${names[@]}"; do
+      [ -n "${want[$n]:-}" ] || continue
+      [ -z "${emitted[$n]:-}" ] || continue
+      ok=1
+      if [ "${dep[$n]}" != "-" ]; then
+        IFS=, read -r -a cand <<<"${dep[$n]}"
+        for x in "${cand[@]}"; do [ -n "${emitted[$x]:-}" ] || { ok=0; break; }; done
+      fi
+      if [ "$ok" = 1 ]; then picked="$n"; break; fi
+    done
+    [ -n "$picked" ] || { _ext_err "dependency cycle among selected extensions"; return 1; }
+    emitted[$picked]=1
+    order+=("$picked")
+  done
+  for n in "${order[@]}"; do printf '%s\n' "${row[$n]}"; done
+}
+
+# ext_entry_hashes FILE SELECTION: name<TAB>NN<TAB>sha256 of the merged entry JSON.
+ext_entry_hashes() {
+  local file="${1:?usage: ext_entry_hashes FILE SELECTION}" sel="${2:?}" plan n majors nn h
+  plan="$(ext_plan "$file" "$sel")" || return 1
+  [ -n "$plan" ] || return 0
+  while IFS=$'\t' read -r n _ majors _; do
+    for nn in $majors; do
+      h="$(ext_entry_json "$file" "$n" "$nn" | sha256sum)" || return 1
+      printf '%s\t%s\t%s\n' "$n" "$nn" "${h%% *}"
+    done
+  done <<<"$plan"
+}

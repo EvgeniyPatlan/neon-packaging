@@ -1,0 +1,84 @@
+# Third-party Postgres extension manifest (consumed by extensions/lib/manifest.sh).
+# Validate with: ext_validate common/extensions.yaml
+#
+# Per entry (see extensions/lib/manifest.sh for the authoritative checks):
+#   version        string, Debian upstream version (quote it: "1.0")
+#   source         {url, sha256}; sha256 is of the downloaded file
+#   extra_sources  [{url, sha256, dest}]; dest is relative to the source root
+#   type           pgxs (only supported type)
+#   pg_majors      subset of PG_MAJORS (common/versions.sh)
+#   per_major      {NN: {version?, source?, patches?}} deep-merged for major NN
+#   package        default: name lowercased, _ -> -
+#   control        extension control name, or null (then test.skip_create is required)
+#   must_have      default false
+#   trusted        append "trusted = true" to the installed .control
+#   release        int, default DEB_RELEASE_EXT
+#   make_args      default ""
+#   build_depends, runtime_depends  Debian package names
+#   depends        other manifest entries
+#   patches        compute/patches/*.patch or overrides/<name>/patches/*.patch
+#   test           {preload: "a,b", skip_create: "<reason>"}
+extensions:
+  pgvector:
+    version: "0.8.0"
+    source:
+      url: https://github.com/pgvector/pgvector/archive/refs/tags/v0.8.0.tar.gz
+      sha256: 867a2c328d4928a5a9d6f052cd3bc78c7d60228a9b914ad32aa3db88e9de27b0
+    # Fetched after the tarball and before the patch, which edits the Makefile to install it.
+    extra_sources:
+      - url: https://github.com/pgvector/pgvector/raw/refs/tags/v0.7.4/sql/vector.sql
+        sha256: 10218d05dc02299562252a9484775178b14a1d8edb92a2d1672ef488530f7778
+        dest: sql/vector--0.7.4.sql
+    type: pgxs
+    pg_majors: [14, 15, 16, 17]
+    control: vector
+    must_have: true
+    trusted: true
+    # OPTFLAGS="" drops the Makefile's -march=native (portable debs).
+    make_args: 'OPTFLAGS=""'
+    patches:
+      - compute/patches/pgvector.patch
+
+  pg_hint_plan:
+    # Base values are the newest major; every major is listed explicitly below.
+    version: "1.7.0"
+    source:
+      url: https://github.com/ossc-db/pg_hint_plan/archive/refs/tags/REL17_1_7_0.tar.gz
+      sha256: 06dd306328c67a4248f48403c50444f30959fb61ebe963248dbc2afb396fe600
+    type: pgxs
+    pg_majors: [14, 15, 16, 17]
+    # Upstream's test-only patches (pg_hint_plan_v16/v17.patch) are deliberately not applied.
+    per_major:
+      14:
+        version: "1.4.1"
+        source:
+          url: https://github.com/ossc-db/pg_hint_plan/archive/refs/tags/REL14_1_4_1.tar.gz
+          sha256: c3501becf70ead27f70626bce80ea401ceac6a77e2083ee5f3ff1f1444ec1ad1
+      15:
+        version: "1.5.0"
+        source:
+          url: https://github.com/ossc-db/pg_hint_plan/archive/refs/tags/REL15_1_5_0.tar.gz
+          sha256: 564cbbf4820973ffece63fbf76e3c0af62c4ab23543142c7caaa682bc48918be
+      16:
+        version: "1.6.0"
+        source:
+          url: https://github.com/ossc-db/pg_hint_plan/archive/refs/tags/REL16_1_6_0.tar.gz
+          sha256: fc85a9212e7d2819d4ae4ac75817481101833c3cfa9f0fe1f980984e12347d00
+      17:
+        version: "1.7.0"
+        source:
+          url: https://github.com/ossc-db/pg_hint_plan/archive/refs/tags/REL17_1_7_0.tar.gz
+          sha256: 06dd306328c67a4248f48403c50444f30959fb61ebe963248dbc2afb396fe600
+    control: pg_hint_plan
+    trusted: true
+
+  online_advisor:
+    version: "1.0"
+    source:
+      url: https://github.com/knizhnik/online_advisor/archive/refs/tags/1.0.tar.gz
+      sha256: 37dcadf8f7cc8d6cc1f8831276ee245b44f1b0274f09e511e47a67738ba9ed0f
+    type: pgxs
+    # Upstream builds it for v17 only.
+    pg_majors: [17]
+    control: online_advisor
+    trusted: true
