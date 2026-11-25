@@ -7,7 +7,7 @@
 : "${IMAGE_PREFIX:=neon-packaging}"
 : "${DEB_RELEASE_NEON:=1}"
 : "${DEB_RELEASE_PG:=1}"
-: "${MAINTAINER:=Neon Packaging <neon-packaging@localhost>}"
+: "${MAINTAINER:=Evgeniy Patlan <evgeniy.patlan@percona.com>}"
 
 : "${PG_MAJORS:=14 15 16 17}"
 : "${RUST_VERSION:=1.88.0}"
