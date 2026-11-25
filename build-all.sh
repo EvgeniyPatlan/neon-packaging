@@ -32,7 +32,7 @@ stage_files() {
     postgres) echo postgres build-all.sh common/common-functions.sh common/run-in-docker.sh ;;
     neon) echo neon build-all.sh common/common-functions.sh common/run-in-docker.sh ;;
     images) echo docker/storage docker/compute build-all.sh common ;;
-    test-l1) echo tests/level1-packages.sh tests/level1.d ;;
+    test-l1) echo tests/level1-packages.sh tests/lib tests/lintian tests/level1.d common/versions.sh ;;
     test-l2) echo tests/level2-stack.sh ;;
     test-l3) echo tests/level3-images.sh ;;
     *) return 1 ;;
@@ -132,6 +132,7 @@ stage_consumes() {
   case "$1" in
     neon) pg_dev_debs ;;
     images) image_debs ;;
+    test-l1) repo_debs ;;
     *) ;;
   esac
 }
@@ -408,8 +409,32 @@ stage_images() {
   done
 }
 
+# --- test-l1 ----------------------------------------------------------
+
+# repo_debs -> every deb in repo/ (level 1 checks them all, dbgsym included);
+# a placeholder when there are none, so building them later changes the hash.
+repo_debs() {
+  local f
+  shopt -s nullglob
+  local debs=("$BUILDDIR/repo/"*.deb)
+  shopt -u nullglob
+  if ((${#debs[@]} == 0)); then
+    echo "missing:repo-debs"
+    return 0
+  fi
+  for f in "${debs[@]}"; do echo "$f"; done
+}
+
+# The XML is written even when cases fail; the stage then fails via set -e.
+stage_test_l1() {
+  local rc=0
+  mkdir -p "$BUILDDIR/test-results"
+  "$ROOT/tests/level1-packages.sh" "$BUILDDIR" || rc=$?
+  [[ ! -f "$BUILDDIR/test-results/level1.xml" ]] || add_output "$BUILDDIR/test-results/level1.xml"
+  return "$rc"
+}
+
 stub() { log_info "stage $1: not implemented"; }
-stage_test_l1() { stub test-l1; }
 stage_test_l2() { stub test-l2; }
 stage_test_l3() { stub test-l3; }
 

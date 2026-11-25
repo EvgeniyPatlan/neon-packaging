@@ -300,3 +300,25 @@ run_with_stage() {
   [ -f "$T/.stamps/postgres" ]
   [ "$(sed -n 2p "$T/.stamps/postgres")" = "$T/o.deb" ]
 }
+
+@test "test-l1 stage hash changes when a repo deb changes or disappears" {
+  mkdir -p "$T/repo"
+  echo a >"$T/repo/neon-storage_0.1-1.trixie_amd64.deb"
+  echo a >"$T/repo/neon-postgresql-17_17.1+neon1-1.trixie_amd64.deb"
+  h1="$("$BA" --builddir="$T" --hash_of=test-l1)"
+  echo changed >"$T/repo/neon-storage_0.1-1.trixie_amd64.deb"
+  h2="$("$BA" --builddir="$T" --hash_of=test-l1)"
+  [ "$h1" != "$h2" ]
+  rm "$T/repo/neon-postgresql-17_17.1+neon1-1.trixie_amd64.deb"
+  h3="$("$BA" --builddir="$T" --hash_of=test-l1)"
+  [ "$h2" != "$h3" ]
+}
+
+@test "test-l1 stage hash covers its lib and lintian files" {
+  run "$BA" --builddir="$T" --hash_of=test-l1
+  [ "$status" -eq 0 ]
+  files="$(sed -n '/^stage_files()/,/^}/p' "$BA")"
+  for p in tests/level1-packages.sh tests/lib tests/lintian tests/level1.d; do
+    [[ "$files" == *"$p"* ]]
+  done
+}

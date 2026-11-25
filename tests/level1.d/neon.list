@@ -1,0 +1,4 @@
+# Extensions CREATEd by level 1 in every major. Format: name [preload=lib]
+# (preload adds lib to shared_preload_libraries). Blank lines and # comments ignored.
+neon_utils
+neon_test_utils preload=neon

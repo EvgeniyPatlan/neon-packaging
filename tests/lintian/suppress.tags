@@ -1,0 +1,12 @@
+# Lintian tags that are inherent to the /opt/neon design, one per line.
+# Anything else with severity E: fails the lintian:<deb> case.
+
+# Everything installs under /opt/neon/vNN and /opt/neon/bin by design (side by side with Debian's postgresql).
+dir-or-file-in-opt
+# Binaries find /opt/neon/vNN/lib through RUNPATH, because the prefix is not in the default linker path.
+custom-library-search-path
+# PostgreSQL loadable modules (earthdistance, sslinfo, uuid-ossp) resolve libc symbols from the postgres executable; upstream links them without -lc.
+library-not-linked-against-libc
+# The default MAINTAINER is a placeholder on localhost; real builds override it (--maintainer / MAINTAINER).
+bogus-mail-host
+bogus-mail-host-in-debian-changelog
