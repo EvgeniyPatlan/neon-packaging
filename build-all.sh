@@ -372,8 +372,16 @@ build_image() {
   DOCKER_BUILDKIT=1 docker build "${args[@]}" -t "$tag" -f "$ctx/$dockerfile" "$ctx"
 }
 
+# require_buildx -> dies unless the docker buildx plugin works (BuildKit
+# builds need it; Docker 23+ refuses `docker build` without it).
+require_buildx() {
+  docker buildx version >/dev/null 2>&1 ||
+    die "docker buildx plugin is missing or broken; the images stage needs it. Install docker-buildx-plugin (Docker's apt repo) or docker-buildx (Debian)" 1
+}
+
 stage_images() {
   local builder dev version nn tag ctx
+  require_buildx
   builder="$(require_builder_image)"
   while IFS= read -r dev; do
     [[ "$dev" != missing:* ]] ||
@@ -466,6 +474,8 @@ main() {
     done
     return 0
   fi
+  # Fail before any long stage when a later one cannot work.
+  ! contains images "${SELECTED[@]}" || require_buildx
   mkdir -p "$BUILDDIR/logs" "$BUILDDIR/.stamps"
   for stage in "${SELECTED[@]}"; do
     hash="$(stage_hash "$stage")"

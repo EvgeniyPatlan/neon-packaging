@@ -260,6 +260,17 @@ fake_dev_debs() {
   [ "$h2" != "$h3" ]
 }
 
+@test "missing docker buildx fails early with an install hint when images is selected" {
+  mkdir -p "$T/bin"
+  printf '#!/bin/sh\n[ "$1" = buildx ] && exit 1\nexit 0\n' >"$T/bin/docker"
+  chmod +x "$T/bin/docker"
+  PATH="$T/bin:$PATH" run "$BA" --builddir="$T/b" --stages=postgres,images
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"docker buildx plugin is missing"* ]]
+  [[ "$output" == *docker-buildx-plugin* ]]
+  [ ! -e "$T/b/.stamps" ]
+}
+
 # Runs main with stage_postgres replaced by the given body (no docker needed:
 # a failing stage dies before the manifest step).
 run_with_stage() {
