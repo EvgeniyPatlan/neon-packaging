@@ -25,8 +25,8 @@ containers.
   binary build itself (`--build_deb`) runs with `--network=none` against vendored sources. The
   test levels also need the network (level 1 install cases run `apt-get update`; level 3 pulls
   images).
-- Disk: a full build used about 13 GB under the build dir (11 GB of it `src/`), plus Docker images; deps images are about 2 GB each.
-  2 GB each, plus build trees, debs and image tarballs).
+- Disk: a full build used about 13 GB under the build dir (11 GB of it `src/`), plus Docker images;
+  deps images are about 2 GB each.
 - A cold full run (all four majors, nothing cached) took about 80 minutes on the dev host.
 
 ## Quickstart
@@ -142,7 +142,15 @@ stamps and resume behavior as a local run.
 
 - Agent: a label (parameter `AGENT_LABEL`, default `docker`) with `bash`, `git`, and Docker including
   buildx. The Jenkins user must be able to use the Docker socket.
-- Parameters: `AGENT_LABEL`, `NEON_REPO`, `NEON_BRANCH`, `PG_MAJORS`, `FORCE`.
+- Parameters: `AGENT_LABEL`, `NEON_REPO`, `NEON_BRANCH`, `FORCE`. There is no majors parameter: the
+  stages run as separate `--stages=X` calls and `neon` always needs every major, so Jenkins builds
+  all of them (`--pg_majors` stays available for local runs).
+- `NEON_BRANCH` is resolved to a commit sha (`git ls-remote`) before any stage runs, and the sha is
+  part of every stage hash, so a branch that moved since the last build rebuilds instead of
+  silently skipping.
+- Every container the repo starts carries the label `neon-packaging.build=$BUILD_TAG` (`local`
+  outside Jenkins). A `post { cleanup }` step removes labelled containers and the level 3 compose
+  project's containers, and chowns `build/` back to the Jenkins user.
 - `disableConcurrentBuilds()` is set because `test-l3` binds fixed host ports (see below).
 - After each build it publishes `build/test-results/*.xml` through the `junit` step and archives
   `source_tarball`, `source_deb`, `deb`, `images`, `logs` and `build-manifest.json`.
@@ -180,3 +188,11 @@ stamps and resume behavior as a local run.
   images under the build dir accumulate.
 - The Neon ref must use the Rust version pinned as `RUST_VERSION`; the build fails before compiling
   if `rust-toolchain.toml` disagrees.
+- Stale debs from earlier builds stay in `build/deb` and `build/repo` and show up in the manifest
+  and the archive. Use a clean build dir (or `--force` to rebuild); pruning is planned.
+- The compute image `ENTRYPOINT` has no default `-b`; a standalone `docker run` must pass
+  `-b /opt/neon/vNN/bin/postgres` (compose does).
+- The manifest records the builder image tag, not its digest.
+- `make lint` covers `*.sh` files only.
+- Aborted builds: signal forwarding is not implemented; the Jenkins post-cleanup removes labelled
+  containers, a local Ctrl-C can leave containers and root-owned files behind.
