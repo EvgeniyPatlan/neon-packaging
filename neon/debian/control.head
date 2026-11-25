@@ -19,6 +19,7 @@ Homepage: https://github.com/neondatabase/neon
 Package: neon-storage
 Architecture: any
 Depends: adduser,
+         ca-certificates,
          @WALREDO_DEPS@
          ${misc:Depends},
          ${shlibs:Depends}
@@ -31,7 +32,7 @@ Description: Neon storage services (pageserver, safekeeper, broker, proxy)
 
 Package: neon-compute-tools
 Architecture: any
-Depends: ${misc:Depends}, ${shlibs:Depends}
+Depends: ca-certificates, ${misc:Depends}, ${shlibs:Depends}
 Description: Neon compute-side tools (compute_ctl, local_proxy, fast_import)
  compute_ctl manages a Neon compute (Postgres) node; local_proxy and
  fast_import are its helpers. Installed under /opt/neon/bin.

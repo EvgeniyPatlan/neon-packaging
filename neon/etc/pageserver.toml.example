@@ -8,6 +8,7 @@ broker_endpoint = 'http://127.0.0.1:50051'
 control_plane_api = 'http://127.0.0.1:1234/upcall/v1/'
 availability_zone = 'local'
 
-# Without remote_storage the pageserver keeps layers only on local disk.
-#[remote_storage]
-#local_path = '/var/lib/neon/remote_storage'
+# Remote storage is required. A local directory suits a single host; use an
+# S3/Azure bucket in production.
+[remote_storage]
+local_path = '/var/lib/neon/remote_storage'

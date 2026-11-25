@@ -26,6 +26,19 @@ setup_file() {
     ls /etc/systemd/system/multi-user.target.wants/ >/out/wants.txt 2>/dev/null || true
     ls /opt/neon/v17/lib/postgresql/neon.so >/out/neon-so.txt
     ldd /opt/neon/v17/lib/postgresql/neon.so >/out/neon-so-ldd.txt
+    # Start each storage service with its shipped example for a few seconds:
+    # it must get past argument/config parsing and then wait for its absent
+    # peers (rc 124 = still running at the timeout).
+    for f in /etc/neon/*.env.example; do . "$f"; done
+    try() { n=$1; shift; rc=0; timeout 5 "$@" >/out/ex-$n.txt 2>&1 || rc=$?; echo $rc >/out/ex-$n.rc; }
+    mkdir -p /tmp/sk /tmp/ps /var/lib/neon/remote_storage
+    cp /etc/neon/pageserver.toml.example /tmp/ps/pageserver.toml
+    cp /etc/neon/identity.toml.example /tmp/ps/identity.toml
+    try safekeeper /opt/neon/bin/safekeeper -D /tmp/sk $SAFEKEEPER_ARGS
+    try storage-broker /opt/neon/bin/storage_broker $BROKER_ARGS
+    try storage-controller /opt/neon/bin/storage_controller $STORAGE_CONTROLLER_ARGS
+    try proxy /opt/neon/bin/proxy $PROXY_ARGS
+    try pageserver /opt/neon/bin/pageserver -D /tmp/ps
     chown -R '"$(id -u):$(id -g)"' /out' >&3 2>&1
   export ROOT B OUT
 }
@@ -88,6 +101,20 @@ newest_deb() {
   [ -s "$OUT/neon-so-ldd.txt" ]
   run grep -q 'not found' "$OUT/neon-so-ldd.txt"
   [ "$status" -ne 0 ]
+}
+
+@test "every /etc/neon example is accepted by the packaged binaries" {
+  local n rc
+  for n in safekeeper storage-broker storage-controller proxy pageserver; do
+    rc="$(cat "$OUT/ex-$n.rc")"
+    echo "== $n rc=$rc"
+    head -n 5 "$OUT/ex-$n.txt"
+    # still running after 5 s (waiting for absent peers): parsing and
+    # config validation passed; clap would exit 2, config errors exit 1
+    [ "$rc" -eq 124 ]
+    run grep -qE '^(error: |Error: |Usage: )|invalid value|unexpected argument' "$OUT/ex-$n.txt"
+    [ "$status" -ne 0 ]
+  done
 }
 
 @test "source tarball vendors the rust dependencies" {

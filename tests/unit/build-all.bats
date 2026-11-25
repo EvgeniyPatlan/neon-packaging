@@ -177,6 +177,15 @@ fake_dev_debs() {
   grep -qE "^docker rm -f $name\$" "$T/calls"
 }
 
+@test "proxy example names only a default-build auth backend" {
+  # postgres and local exist only with the cargo "testing" feature
+  run grep -E -- '--auth-backend=' "$ROOT/neon/etc/proxy.env.example"
+  [ "$status" -eq 0 ]
+  [[ "$output" =~ --auth-backend=(control-plane|cplane-v1|console-redirect|link)[[:space:]\"] ]]
+  run grep -E -- '--auth-backend=(postgres|local)\b' "$ROOT/neon/etc/proxy.env.example"
+  [ "$status" -ne 0 ]
+}
+
 @test "write-manifest on an empty builddir yields valid empty manifest" {
   run "$WM" "$T"
   [ "$status" -eq 0 ]
