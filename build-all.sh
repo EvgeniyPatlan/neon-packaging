@@ -7,6 +7,8 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source "$ROOT/common/versions.sh"
 # shellcheck source=common/common-functions.sh
 source "$ROOT/common/common-functions.sh"
+# shellcheck source=tests/lib/level3-lib.sh
+source "$ROOT/tests/lib/level3-lib.sh"
 
 STAGES=(builder-image postgres neon images test-l1 test-l2 test-l3)
 
@@ -34,9 +36,10 @@ stage_files() {
     images) echo docker/storage docker/compute build-all.sh common ;;
     test-l1) echo tests/level1-packages.sh tests/lib tests/lintian tests/level1.d common/versions.sh ;;
     test-l2) echo tests/level2-stack.sh tests/lib/level2-container.sh tests/lib/level2-cases.sh \
-      tests/lib/run-group.sh tests/lib/case-emit.sh tests/lib/junit.sh common/versions.sh \
+      tests/lib/run-group.sh tests/lib/case-emit.sh tests/lib/junit.sh tests/lib/majors.sh common/versions.sh \
       common/common-functions.sh ;;
-    test-l3) echo tests/level3-images.sh ;;
+    test-l3) echo tests/level3-images.sh tests/lib/level3-lib.sh tests/lib/majors.sh tests/lib/junit.sh \
+      common/versions.sh common/common-functions.sh docker/tools tests/level3.d ;;
     *) return 1 ;;
   esac
 }
@@ -135,6 +138,7 @@ stage_consumes() {
     neon) pg_dev_debs ;;
     images) image_debs ;;
     test-l1 | test-l2) repo_debs ;;
+    test-l3) image_artifacts ;;
     *) ;;
   esac
 }
@@ -448,8 +452,29 @@ stage_test_l2() {
   return "$rc"
 }
 
-stub() { log_info "stage $1: not implemented"; }
-stage_test_l3() { stub test-l3; }
+# --- test-l3 ----------------------------------------------------------
+
+# image_artifacts -> the image tarballs and tag files level 3 loads; a
+# placeholder when there are none, so building them later changes the hash.
+image_artifacts() {
+  local f any=0
+  while IFS= read -r f; do
+    any=1
+    echo "$f"
+    [[ ! -f "${f%.tar.zst}.tag" ]] || echo "${f%.tar.zst}.tag"
+  done < <(image_files "$BUILDDIR" "$EFFECTIVE_MAJORS")
+  ((any)) || echo "missing:images"
+}
+
+# compose up of the built images; XML and failure logs as in test-l2 (logs
+# land in logs/level3/).
+stage_test_l3() {
+  local rc=0
+  mkdir -p "$BUILDDIR/test-results"
+  "$ROOT/tests/level3-images.sh" "$BUILDDIR" "$EFFECTIVE_MAJORS" || rc=$?
+  [[ ! -f "$BUILDDIR/test-results/level3.xml" ]] || add_output "$BUILDDIR/test-results/level3.xml"
+  return "$rc"
+}
 
 # --- driver -----------------------------------------------------------
 
