@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Runs INSIDE the containers started by tests/level1-packages.sh. Result lines
-# go to stdout as "@@CASE@@<TAB>name<TAB>status<TAB>message" (newlines in the
-# message are encoded as \036); everything else is plain log output.
+# go to stdout in the @@CASE@@ protocol (tests/lib/case-emit.sh); everything
+# else is plain log output.
 #   lintian                 lintian (builder image) over /repo/*.deb
 #   install PKG             apt-get install PKG alone (fresh debian image)
 #   all                     install everything, then version / ldd / extensions
@@ -12,25 +12,12 @@ set -uo pipefail
 LEVEL1_LIB="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=tests/lib/level1-lists.sh
 source "$LEVEL1_LIB/level1-lists.sh"
+# shellcheck source=tests/lib/case-emit.sh
+source "$LEVEL1_LIB/case-emit.sh"
 REPO_MOUNT="${LEVEL1_REPO:-/repo}"
 SUPPRESS_FILE="${LEVEL1_SUPPRESS:-/tests/lintian/suppress.tags}"
 
 export DEBIAN_FRONTEND=noninteractive
-TAB=$'\t'
-
-# emit NAME STATUS [MESSAGE]
-emit() {
-  local msg="${3:-}"
-  msg="$(printf '%s' "$msg" | tail -n 30 | tr '\n' '\036')"
-  printf '@@CASE@@%s%s%s%s%s%s\n' "$TAB" "$1" "$TAB" "$2" "$TAB" "$msg"
-}
-
-setup_repo() {
-  echo 'deb [trusted=yes] file:/repo ./' >/etc/apt/sources.list.d/neon-local.list
-  # the flat repo only has Packages.gz; skip probing the other compressions
-  echo 'Acquire::CompressionTypes::Order { "gz"; };' >/etc/apt/apt.conf.d/99neon-local
-  apt-get update -qq >/dev/null
-}
 
 # --- lintian ----------------------------------------------------------
 
