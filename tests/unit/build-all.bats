@@ -137,3 +137,33 @@ teardown() { rm -rf "$T"; }
   [ "$(jq -r '.packages[0].sha256' "$m")" = "$(sha256sum "$T/deb/neon-storage_0.1_all.deb" | cut -d' ' -f1)" ]
   [ "$(jq -r '.images[0].file' "$m")" = images/storage.tar ]
 }
+
+# Runs main with stage_postgres replaced by the given body (no docker needed:
+# a failing stage dies before the manifest step).
+run_with_stage() {
+  local body="$1"
+  run bash -c 'source "$1/build-all.sh"; eval "stage_postgres() { $3; }"; main --builddir="$2" --stages=postgres' _ "$ROOT" "$T" "$body"
+}
+
+@test "failing command mid-stage fails the run and writes no stamp" {
+  run_with_stage 'false; true'
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"stage postgres failed, see $T/logs/postgres.log"* ]]
+  [ ! -e "$T/.stamps/postgres" ]
+}
+
+@test "die inside a stage is reported as stage failure with no stamp" {
+  run_with_stage 'echo boom-marker; die inner-failure 5'
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"stage postgres failed, see $T/logs/postgres.log"* ]]
+  grep -q inner-failure "$T/logs/postgres.log"
+  [ ! -e "$T/.stamps/postgres" ]
+}
+
+@test "successful stage records outputs via add_output" {
+  touch "$T/o.deb"
+  run_with_stage "add_output $T/o.deb"
+  # manifest step needs docker; the stamp is written before it
+  [ -f "$T/.stamps/postgres" ]
+  [ "$(sed -n 2p "$T/.stamps/postgres")" = "$T/o.deb" ]
+}

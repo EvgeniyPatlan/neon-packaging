@@ -130,8 +130,10 @@ stage_hash() {
 }
 
 # --- stages -----------------------------------------------------------
-# Stages append their produced files to STAGE_OUTPUTS. They run inside an
-# `if`, so chain commands with `|| return`.
+# Stages run in a subshell with errexit on (see run_stage): any failing
+# command, `die` or `exit` fails the stage. They record produced files with
+# `add_output PATH`, which appends to the file named by STAGE_OUTPUTS_FILE.
+add_output() { printf '%s\n' "$1" >>"$STAGE_OUTPUTS_FILE"; }
 
 stage_builder_image() {
   local image
@@ -140,7 +142,7 @@ stage_builder_image() {
     log_info "builder image $image already present"
   else
     log_info "building builder image $image"
-    build_builder_image || return 1
+    build_builder_image
   fi
 }
 
@@ -163,13 +165,26 @@ stage_reason() {
 }
 
 run_stage() {
-  local stage="$1" hash="$2" log="$BUILDDIR/logs/$1.log" rc=0
-  STAGE_OUTPUTS=()
+  local stage="$1" hash="$2" log="$BUILDDIR/logs/$1.log" rc=0 outputs=()
+  STAGE_OUTPUTS_FILE="$(mktemp "$BUILDDIR/.stamps/.outputs.XXXXXX")"
+  export STAGE_OUTPUTS_FILE
   log_info "stage $stage: start (log: $log)"
-  if "$(stage_fn "$stage")" > >(tee "$log") 2>&1; then rc=0; else rc=$?; fi
-  wait $! 2>/dev/null || true
-  ((rc == 0)) || die "stage $stage failed, see $log"
-  stage_mark_done "$BUILDDIR/.stamps" "$stage" "$hash" "${STAGE_OUTPUTS[@]}"
+  # Subshell: errexit is active and `exit`/`die` only end the stage. It must
+  # not be a condition of `if`/`||`, or errexit would be suppressed.
+  set +e
+  (
+    set -e
+    "$(stage_fn "$stage")"
+  ) 2>&1 | tee "$log"
+  rc=${PIPESTATUS[0]}
+  set -e
+  if ((rc != 0)); then
+    rm -f "$STAGE_OUTPUTS_FILE"
+    die "stage $stage failed, see $log"
+  fi
+  mapfile -t outputs <"$STAGE_OUTPUTS_FILE"
+  rm -f "$STAGE_OUTPUTS_FILE"
+  stage_mark_done "$BUILDDIR/.stamps" "$stage" "$hash" "${outputs[@]}"
   log_info "stage $stage: done"
 }
 
