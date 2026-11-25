@@ -1,4 +1,4 @@
 # Installed under /opt/neon/v@PG_MAJOR@ by design (never /usr).
 dir-or-file-in-opt
-# pg_config and the pgxs test drivers use the rpath under /opt.
+# The pgxs test drivers use the rpath under /opt.
 custom-library-search-path

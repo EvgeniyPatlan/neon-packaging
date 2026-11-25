@@ -26,8 +26,9 @@ Architecture: any
 Depends: ${misc:Depends}, ${shlibs:Depends}
 Description: Neon fork of PostgreSQL @PG_MAJOR@ (server, client and contrib)
  PostgreSQL @PG_MAJOR@ as built for Neon from the neondatabase/postgres fork,
- installed under /opt/neon/v@PG_MAJOR@. Includes the server, client programs,
- shared libraries and all contrib modules (13 of them marked trusted, as in
+ installed under /opt/neon/v@PG_MAJOR@. Includes the server, client programs
+ (pg_config among them, compute_ctl needs it at runtime), shared libraries and
+ all contrib modules (13 of them marked trusted, as in
  Neon's compute image).
 
 Package: neon-postgresql-@PG_MAJOR@-dev
@@ -36,6 +37,6 @@ Depends: neon-postgresql-@PG_MAJOR@ (= ${binary:Version}),
          ${misc:Depends},
          ${shlibs:Depends}
 Description: Neon fork of PostgreSQL @PG_MAJOR@ (development files)
- Headers, pg_config, PGXS and the static libpgport/libpgcommon libraries for
+ Headers, PGXS and the static libpgport/libpgcommon libraries for
  building extensions and Neon components against the Neon PostgreSQL @PG_MAJOR@
  under /opt/neon/v@PG_MAJOR@.

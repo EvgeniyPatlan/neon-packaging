@@ -59,10 +59,10 @@ override_dh_auto_install:
 	done
 
 # Dev files go to -dev only; drop them from the main package after dh_install.
+# pg_config stays in the main package: compute_ctl runs it on every start.
 override_dh_install:
 	dh_install
-	rm -rf $(MAIN_PKG)$(PREFIX)/bin/pg_config \
-		$(MAIN_PKG)$(PREFIX)/lib/pgxs \
+	rm -rf $(MAIN_PKG)$(PREFIX)/lib/pgxs \
 		$(MAIN_PKG)$(PREFIX)/lib/postgresql/pgxs \
 		$(MAIN_PKG)$(PREFIX)/lib/pkgconfig \
 		$(MAIN_PKG)$(PREFIX)/include

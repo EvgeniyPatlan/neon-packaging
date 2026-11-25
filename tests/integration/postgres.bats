@@ -41,6 +41,17 @@ setup_file() {
   [ "${#debs[@]}" -ge 1 ]
 }
 
+@test "pg_config is in the main package (compute_ctl runs it on every start)" {
+  shopt -s nullglob
+  debs=("$B"/deb/neon-postgresql-17_*_amd64.deb)
+  [ "${#debs[@]}" -ge 1 ]
+  run dpkg-deb -c "${debs[-1]}"
+  [[ "$output" == *" ./opt/neon/v17/bin/pg_config"* ]]
+  debs=("$B"/deb/neon-postgresql-17-dev_*_amd64.deb)
+  run dpkg-deb -c "${debs[-1]}"
+  [[ "$output" != *"/bin/pg_config"* ]]
+}
+
 @test "postgres --version carries the submodule sha" {
   grep -F '(1e01fcea2a6b38180021aa83e0051d95286d9096)' "$OUT/version.txt"
 }
