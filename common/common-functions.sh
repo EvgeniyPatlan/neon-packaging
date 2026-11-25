@@ -197,13 +197,18 @@ build_label() { printf 'neon-packaging.build=%s\n' "${BUILD_TAG:-local}"; }
 # 40-hex REF is returned as is. Otherwise `git ls-remote` is asked and the
 # first match wins in this order: branch, peeled annotated tag, tag.
 resolve_ref() {
-  local repo="$1" ref="$2" out want sha
+  local repo="$1" ref="$2" out want sha err_file err
   if [[ "$ref" =~ ^[0-9a-f]{40}$ ]]; then
     printf '%s\n' "$ref"
     return 0
   fi
-  out="$(git ls-remote "$repo" "$ref" "refs/heads/$ref" "refs/tags/$ref" "refs/tags/$ref^{}" 2>/dev/null)" ||
-    die "cannot resolve '$ref': git ls-remote $repo failed" 1
+  err_file="$(mktemp)"
+  if ! out="$(git ls-remote "$repo" "$ref" "refs/heads/$ref" "refs/tags/$ref" "refs/tags/$ref^{}" 2>"$err_file")"; then
+    err="$(tr '\n' ' ' <"$err_file")"
+    rm -f "$err_file"
+    die "cannot resolve '$ref': git ls-remote $repo failed: ${err:-no error output}" 1
+  fi
+  rm -f "$err_file"
   for want in "refs/heads/$ref" "refs/tags/$ref^{}" "refs/tags/$ref"; do
     sha="$(awk -v w="$want" '$2 == w { print $1; exit }' <<<"$out")"
     if [[ -n "$sha" ]]; then

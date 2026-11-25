@@ -429,3 +429,22 @@ run_with_stage() {
   [ "$(jq -r .neon_ref "$T/build-manifest.json")" = main ]
   [ "$(jq -r .neon_ref_sha "$T/build-manifest.json")" = abc123 ]
 }
+
+@test "resolve_ref failure shows the git ls-remote error" {
+  source "$ROOT/common/common-functions.sh"
+  mkdir -p "$T/bin"
+  printf '#!/bin/sh\necho "fatal: Authentication failed for sentinel-host" >&2\nexit 128\n' >"$T/bin/git"
+  chmod +x "$T/bin/git"
+  PATH="$T/bin:$PATH" run resolve_ref https://example.invalid/neon.git main
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"cannot resolve 'main'"* ]]
+  [[ "$output" == *"Authentication failed for sentinel-host"* ]]
+}
+
+@test "resolve_ref on a missing local repo reports git's reason" {
+  source "$ROOT/common/common-functions.sh"
+  run resolve_ref "$T/does-not-exist" main
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"does-not-exist"* ]]
+  [[ "$output" == *"does not appear to be a git repository"* || "$output" == *"fatal"* ]]
+}
