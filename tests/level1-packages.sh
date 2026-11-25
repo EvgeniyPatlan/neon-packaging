@@ -13,24 +13,33 @@ source "$ROOT/common/versions.sh"
 source "$ROOT/common/common-functions.sh"
 # shellcheck source=tests/lib/junit.sh
 source "$ROOT/tests/lib/junit.sh"
+# shellcheck source=tests/lib/level1-lists.sh
+source "$ROOT/tests/lib/level1-lists.sh"
 
 TAB=$'\t'
 LOG_DIR=""
 
-# run_group GROUP CMD... -> runs docker, feeds each @@CASE@@ line to junit_case.
-# A group that exits non-zero without reporting anything becomes one failure.
+# run_group GROUP EXPECTED CMD... -> runs CMD, feeds each @@CASE@@ line to
+# junit_case. EXPECTED is a newline-separated list of case names the group
+# must report. A non-zero exit, or an expected case that never showed up
+# (truncated or crashed container), is recorded as a failure.
 run_group() {
-  local group="$1" log="$LOG_DIR/$1.log" rc=0 seen=0 marker name status msg
-  shift
+  local group="$1" expected="$2" log="$LOG_DIR/$1.log" rc=0 marker name status msg want
+  local reported=$'\n'
+  shift 2
   "$@" >"$log" 2>&1 || rc=$?
   cat "$log" >&2
   while IFS="$TAB" read -r marker name status msg; do
     [[ "$marker" == "@@CASE@@" ]] || continue
     msg="$(printf '%s' "$msg" | tr '\036' '\n')"
     junit_case "$name" "$status" "$msg"
-    seen=1
+    reported+="$name"$'\n'
   done <"$log"
-  if ((rc != 0 && seen == 0)); then
+  while IFS= read -r want; do
+    [[ -n "$want" && "$reported" != *$'\n'"$want"$'\n'* ]] || continue
+    junit_case "$want" fail "not reported: container for $group exited $rc: $(tail -n 20 "$log")"
+  done <<<"$expected"
+  if ((rc != 0)); then
     junit_case "container:$group" fail "container exited $rc: $(tail -n 20 "$log")"
   fi
 }
@@ -70,6 +79,24 @@ discover_majors() {
   [[ -n "$MAJORS" ]] || die "no neon-postgresql-NN.properties in $BUILDDIR" 1
 }
 
+# expected_lintian -> one case name per deb in the repo
+expected_lintian() {
+  local f
+  for f in "$REPO_DIR"/*.deb; do echo "lintian:$(basename "$f")"; done
+}
+
+# expected_all -> the case names the combined container must report
+expected_all() {
+  local nn name
+  echo install:all
+  for nn in $MAJORS; do
+    echo "version:v$nn"
+    echo "ldd:v$nn"
+    while read -r name _; do echo "create-extension:v$nn:$name"; done < <(list_entries "$ROOT/tests/level1.d")
+  done
+  echo ldd:bin
+}
+
 # set_all_env -> DOCKER_EXTRA for the "all" container
 set_all_env() {
   local nn
@@ -96,14 +123,14 @@ main() {
     die "builder image $builder missing; run the builder-image stage" 1
 
   log_info "level1: lintian"
-  run_group lintian docker_level1 "$builder" lintian
+  run_group lintian "$(expected_lintian)" docker_level1 "$builder" lintian
   while IFS= read -r pkg; do
     log_info "level1: install $pkg"
-    run_group "install-$pkg" docker_level1 "$DEBIAN_IMAGE" install "$pkg"
+    run_group "install-$pkg" "install:$pkg" docker_level1 "$DEBIAN_IMAGE" install "$pkg"
   done < <(deb_packages)
   log_info "level1: version, ldd, create-extension (all packages installed)"
   set_all_env
-  run_group all docker_level1 "$DEBIAN_IMAGE" all
+  run_group all "$(expected_all)" docker_level1 "$DEBIAN_IMAGE" all
 
   local rc=0
   junit_end "$BUILDDIR/test-results/level1.xml" || rc=1
@@ -111,4 +138,6 @@ main() {
   return "$rc"
 }
 
-main "$@"
+if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then
+  main "$@"
+fi

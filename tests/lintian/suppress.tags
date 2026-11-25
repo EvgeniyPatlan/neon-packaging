@@ -7,6 +7,6 @@ dir-or-file-in-opt
 custom-library-search-path
 # PostgreSQL loadable modules (earthdistance, sslinfo, uuid-ossp) resolve libc symbols from the postgres executable; upstream links them without -lc.
 library-not-linked-against-libc
-# The default MAINTAINER is a placeholder on localhost; real builds override it (--maintainer / MAINTAINER).
+# From the plan's placeholder default MAINTAINER (neon-packaging@localhost); remove both once a real MAINTAINER is set.
 bogus-mail-host
 bogus-mail-host-in-debian-changelog

@@ -9,6 +9,12 @@
 # /level1.d (extension lists, ro). Env for "all": MAJORS, PKGS, PG_SHA_<NN>.
 set -uo pipefail
 
+LEVEL1_LIB="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck source=tests/lib/level1-lists.sh
+source "$LEVEL1_LIB/level1-lists.sh"
+REPO_MOUNT="${LEVEL1_REPO:-/repo}"
+SUPPRESS_FILE="${LEVEL1_SUPPRESS:-/tests/lintian/suppress.tags}"
+
 export DEBIAN_FRONTEND=noninteractive
 TAB=$'\t'
 
@@ -32,7 +38,7 @@ setup_repo() {
 # suppress list (/tests/lintian/suppress.tags)
 unsuppressed_errors() {
   local tags line tag
-  tags="$(sed -e 's/#.*//' -e 's/[[:space:]]*$//' /tests/lintian/suppress.tags | grep -v '^$' || true)"
+  tags="$(sed -e 's/#.*//' -e 's/[[:space:]]*$//' "$SUPPRESS_FILE" | grep -v '^$' || true)"
   while IFS= read -r line; do
     [[ "$line" == E:\ * ]] || continue
     tag="$(awk '{print $3}' <<<"$line")"
@@ -40,19 +46,31 @@ unsuppressed_errors() {
   done
 }
 
+# lintian_verdict RC OUTPUT ERRORS -> prints "pass" or "fail<TAB>message".
+# Lintian exits 0 (nothing found) or 2 (error tags found). Anything else -
+# 127 missing, 137 killed, a crash - is a failure, and so is 2 without any
+# E: line (e.g. "not a readable file").
+lintian_verdict() {
+  local rc="$1" out="$2" errors="$3"
+  if ((rc != 0 && rc != 2)); then
+    printf 'fail\tlintian exited %s: %s' "$rc" "$out"
+  elif ((rc == 2)) && ! grep -q '^E: ' <<<"$out"; then
+    printf 'fail\tlintian exited 2 without any E: tag: %s' "$out"
+  elif [[ -n "$errors" ]]; then
+    printf 'fail\t%s' "$errors"
+  else
+    printf 'pass\t'
+  fi
+}
+
 run_lintian() {
-  local deb out rc errors
-  for deb in /repo/*.deb; do
-    out="$(lintian --tag-display-limit 0 "$deb" 2>&1)"
-    rc=$?
+  local deb out rc=0 errors verdict
+  for deb in "$REPO_MOUNT"/*.deb; do
+    out="$(lintian --tag-display-limit 0 "$deb" 2>&1)" || rc=$?
     errors="$(unsuppressed_errors <<<"$out")"
-    if ((rc == 1)); then
-      emit "lintian:$(basename "$deb")" fail "lintian failed: $out"
-    elif [[ -n "$errors" ]]; then
-      emit "lintian:$(basename "$deb")" fail "$errors"
-    else
-      emit "lintian:$(basename "$deb")" pass
-    fi
+    verdict="$(lintian_verdict "$rc" "$out" "$errors")"
+    emit "lintian:$(basename "$deb")" "${verdict%%$'\t'*}" "${verdict#*$'\t'}"
+    rc=0
   done
 }
 
@@ -98,20 +116,6 @@ check_ldd() {
   if [[ -z "$missing" ]]; then emit "ldd:$name" pass; else emit "ldd:$name" fail "$missing"; fi
 }
 
-# list_entries -> "name preload" lines (preload may be empty) from level1.d
-list_entries() {
-  local f line name opt
-  for f in /level1.d/*.list; do
-    [[ -e "$f" ]] || continue
-    while IFS= read -r line; do
-      line="${line%%#*}"
-      read -r name opt <<<"$line"
-      [[ -n "$name" ]] || continue
-      printf '%s %s\n' "$name" "${opt#preload=}"
-    done <"$f"
-  done
-}
-
 as_pg() { runuser -u pgtest -- "$@"; }
 
 # try_extension NN DATADIR NAME PRELOAD -> emits the case
@@ -138,12 +142,12 @@ check_extensions() {
   if ! out="$(as_pg "/opt/neon/v$nn/bin/initdb" -D "$data" -A trust 2>&1)"; then
     while read -r name preload; do
       emit "create-extension:v$nn:$name" fail "initdb failed: $out"
-    done < <(list_entries)
+    done < <(list_entries "${LEVEL1_D:-/level1.d}")
     return
   fi
   while read -r name preload; do
     try_extension "$nn" "$data" "$name" "$preload"
-  done < <(list_entries)
+  done < <(list_entries "${LEVEL1_D:-/level1.d}")
 }
 
 run_all() {
