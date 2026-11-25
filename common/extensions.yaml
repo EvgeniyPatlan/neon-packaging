@@ -17,6 +17,8 @@
 #   build_depends, runtime_depends  Debian package names
 #   depends        other manifest entries
 #   patches        compute/patches/*.patch or overrides/<name>/patches/*.patch
+#                  (paths are relative to the repo's extensions/ dir for overrides/, and to the
+#                  neon checkout for compute/patches/)
 #   test           {preload: "a,b", skip_create: "<reason>"}
 extensions:
   pgvector:

@@ -3,6 +3,13 @@
 # Needs yq (mikefarah v4) and jq, so it runs in the tools or builder image only.
 # Functions: ext_validate, ext_entry_json, ext_plan, ext_entry_hashes.
 # Errors go to stderr; functions return non-zero rather than exiting.
+# Every function fails (non-zero, message on stderr) on a missing or unparseable manifest.
+# Return codes:
+#   ext_validate     0 valid; 1 problems found or manifest unreadable
+#   ext_entry_json   0 ok; 1 NN not in the entry's pg_majors; 2 manifest unreadable/unparseable;
+#                    3 unknown extension name
+#   ext_pkg_name     0 ok; 2 manifest unreadable; 3 unknown extension name
+#   ext_plan, ext_entry_hashes   0 ok; non-zero on any failure (unknown name, cycle, bad manifest)
 
 _EXT_LIB_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
@@ -18,19 +25,27 @@ _ext_need_majors() {
 }
 
 # _ext_json FILE: the manifest as JSON on stdout.
-_ext_json() { yq -o=json '.' "$1"; }
+_ext_json() {
+  [ -r "$1" ] || { _ext_err "cannot read manifest: $1"; return 1; }
+  yq -o=json '.' "$1" || { _ext_err "cannot parse manifest: $1"; return 1; }
+}
+
+# The package-name default lives here only (used by ext_pkg_name, _ext_rows and the validator).
+# shellcheck disable=SC2016  # jq program, not shell
+_EXT_PKG_JQ='def pkgname($n; $e): (if ($e | type) == "object" then $e.package else null end) // ($n | ascii_downcase | gsub("_"; "-"));'
 
 # jq program: one "name: problem" line per violation. Arg $pgm = array of majors.
 # shellcheck disable=SC2016  # jq program, not shell
 _EXT_VALIDATE_JQ='
 def isstr: type == "string";
 def sha: isstr and test("^[0-9a-f]{64}$");
+def httpsurl: isstr and test("^https://[^\\s]+$");
 def debname: isstr and test("^[a-z0-9][a-z0-9+.-]*$");
 def strlist(f): type == "array" and all(.[]; f);
 def src_probs($p):
   if type != "object" then ["\($p): must be a map {url, sha256}"]
   else
-    [ (if (.url | isstr and length > 0) then empty else "\($p).url: must be a non-empty string" end),
+    [ (if (.url | httpsurl) then empty else "\($p).url: must be an https:// URL without whitespace" end),
       (if (.sha256 | sha) then empty else "\($p).sha256: must be 64 lowercase hex chars" end) ]
   end;
 def patch_probs($n):
@@ -43,7 +58,8 @@ def known: ["version","source","extra_sources","type","pg_majors","per_major","p
 if (.extensions | type) != "object" then "<top>: extensions must be a map"
 else
   .extensions as $x
-  | $x | to_entries[] | .key as $n | .value as $e
+  | ( $x | to_entries[] | .key as $n | .value as $e
+    | (if ($e | type) == "object" and ($e.test | type) == "object" then $e.test else {} end) as $t
   | ( if ($n | test("^[a-z0-9][a-z0-9_-]*$") | not) then ["name: must match ^[a-z0-9][a-z0-9_-]*$"] else [] end )
     + ( if ($e | type) != "object" then ["entry: must be a map"] else
       [ ($e | keys[] | select(. as $k | known | index($k) | not) | "\(.): unknown field"),
@@ -61,7 +77,8 @@ else
          else "type: required" end),
         (if ($e.pg_majors | type) == "array" and ($e.pg_majors | length) > 0
          then ($e.pg_majors[] | tostring | select(. as $m | $pgm | index($m) | not)
-               | "pg_majors: \(.) is not one of \($pgm | join(" "))")
+               | "pg_majors: \(.) is not one of \($pgm | join(" "))"),
+              ($e.pg_majors | map(tostring) | group_by(.)[] | select(length > 1) | "pg_majors: duplicate entry \(.[0])")
          else "pg_majors: must be a non-empty list" end),
         (if ($e | has("per_major") | not) then empty
          elif ($e.per_major | type) != "object" then "per_major: must be a map"
@@ -79,7 +96,7 @@ else
         (if ($e | has("package")) and ($e.package | debname | not) then "package: invalid Debian package name" else empty end),
         (if ($e | has("control") | not) then "control: required (use null for none)"
          elif ($e.control == null) then
-           (if ($e.test.skip_create // "" | isstr and length > 0) then empty
+           (if ($t.skip_create // "" | isstr and length > 0) then empty
             else "test.skip_create: required when control is null" end)
          elif ($e.control | isstr and length > 0) then empty
          else "control: must be a string or null" end),
@@ -101,7 +118,11 @@ else
                  (($e.test | to_entries[] | select(.value | isstr | not)) | "test.\(.key): must be a string") end)
          else empty end)
       ] end )
-  | .[] | "\($n): \(.)"
+  | .[] | "\($n): \(.)" ),
+  ( [ $x | to_entries[] | select(.value | type == "object") | {n: .key, p: pkgname(.key; .value)} ]
+    | group_by(.p)[] | select(length > 1)
+    | .[0].n as $first | .[1:][] | "\(.n): package: \(.p | tojson) already used by \($first)"
+  )
 end'
 
 # _ext_cycle_problems NAMED_DEPS_TSV: prints one line naming the nodes stuck in/behind a cycle.
@@ -143,7 +164,7 @@ ext_validate() {
   fi
   # shellcheck disable=SC2086  # PG_MAJORS is a space-separated list
   pgm="$(printf '%s\n' $PG_MAJORS | jq -R . | jq -sc .)"
-  out="$(jq -r --argjson pgm "$pgm" "$_EXT_VALIDATE_JQ" <<<"$json")" || return 1
+  out="$(jq -r --argjson pgm "$pgm" "$_EXT_PKG_JQ $_EXT_VALIDATE_JQ" <<<"$json")" || return 1
   if [ -n "$out" ]; then
     while IFS= read -r line; do printf '%s: %s\n' "$file" "$line"; done <<<"$out"
     rc=1
@@ -156,29 +177,45 @@ ext_validate() {
 }
 
 # ext_entry_json FILE NAME NN: merged entry for major NN as compact JSON with sorted keys.
+# Returns 1 if NN is not in pg_majors, 2 for an unreadable manifest, 3 for an unknown name.
 ext_entry_json() {
-  local file="${1:?usage: ext_entry_json FILE NAME NN}" name="${2:?}" nn="${3:?}"
-  _ext_json "$file" | jq -cS --arg n "$name" --arg nn "$nn" '
+  local file="${1:?usage: ext_entry_json FILE NAME NN}" name="${2:?}" nn="${3:?}" json rc=0
+  json="$(_ext_json "$file")" || return 2
+  jq -cS --arg n "$name" --arg nn "$nn" '
     .extensions[$n] as $e
-    | if $e == null then error("unknown extension \($n)")
-      elif (($e.pg_majors // []) | map(tostring) | index($nn)) == null then halt_error(1)
+    | if $e == null then ("unknown extension \($n)\n" | halt_error(3))
+      elif (($e.pg_majors // []) | map(tostring) | index($nn)) == null
+      then ("\($n) does not support PG major \($nn)\n" | halt_error(1))
       else (($e | del(.per_major)) * (($e.per_major // {})[$nn] // {}))
-      end' 2>/dev/null
+      end' <<<"$json" || rc=$?
+  return "$rc"
+}
+
+# ext_pkg_name FILE NAME: package suffix (manifest `package:` or the default).
+ext_pkg_name() {
+  local file="${1:?usage: ext_pkg_name FILE NAME}" name="${2:?}" json
+  json="$(_ext_json "$file")" || return 2
+  jq -re --arg n "$name" "$_EXT_PKG_JQ"'
+    .extensions[$n] as $e
+    | if $e == null then ("unknown extension \($n)\n" | halt_error(3)) else pkgname($n; $e) end' <<<"$json"
 }
 
 # _ext_rows FILE: TSV of every entry, columns as ext_plan (name pkg majors depends must control preload skip).
 _ext_rows() {
-  _ext_json "$1" | jq -r '
+  local json
+  json="$(_ext_json "$1")" || return 1
+  jq -r "$_EXT_PKG_JQ"'
     def d: if . == null or . == "" then "-" else . end;
-    .extensions | to_entries[] | .key as $n | .value as $e
+    (.extensions // {}) | to_entries[] | .key as $n | .value as $e
+    | (if ($e.test | type) == "object" then $e.test else {} end) as $t
     | [ $n,
-        ($e.package // ($n | ascii_downcase | gsub("_"; "-"))),
+        pkgname($n; $e),
         (($e.pg_majors // []) | map(tostring) | join(" ") | d),
         (($e.depends // []) | join(",") | d),
         (if $e.must_have == true then "1" else "0" end),
         ($e.control | d),
-        ($e.test.preload | d),
-        ($e.test.skip_create | d) ] | @tsv'
+        ($t.preload | d),
+        ($t.skip_create | d) ] | @tsv' <<<"$json"
 }
 
 # ext_plan FILE SELECTION   (all | none | a,b)
@@ -186,14 +223,16 @@ ext_plan() {
   local file="${1:?usage: ext_plan FILE SELECTION}" sel="${2:?}"
   local -A row=() dep=() want=() emitted=()
   local -a names=() order=() stack=()
-  local n d line deps picked cand ok x
+  local n d line deps picked cand ok x rows
+  rows="$(_ext_rows "$file")" || return 1
   while IFS= read -r line; do
+    [ -n "$line" ] || continue
     n="${line%%$'\t'*}"
     names+=("$n")
     row[$n]="$line"
     IFS=$'\t' read -r _ _ _ deps _ <<<"$line"
     dep[$n]="$deps"
-  done < <(_ext_rows "$file") || return 1
+  done <<<"$rows"
   mapfile -t names < <(printf '%s\n' "${names[@]}" | LC_ALL=C sort)
 
   case "$sel" in
@@ -246,12 +285,13 @@ ext_plan() {
 
 # ext_entry_hashes FILE SELECTION: name<TAB>NN<TAB>sha256 of the merged entry JSON.
 ext_entry_hashes() {
-  local file="${1:?usage: ext_entry_hashes FILE SELECTION}" sel="${2:?}" plan n majors nn h
+  local file="${1:?usage: ext_entry_hashes FILE SELECTION}" sel="${2:?}" plan n majors nn h json
   plan="$(ext_plan "$file" "$sel")" || return 1
   [ -n "$plan" ] || return 0
   while IFS=$'\t' read -r n _ majors _; do
     for nn in $majors; do
-      h="$(ext_entry_json "$file" "$n" "$nn" | sha256sum)" || return 1
+      json="$(ext_entry_json "$file" "$n" "$nn")" || return 1
+    h="$(sha256sum <<<"$json")"
       printf '%s\t%s\t%s\n' "$n" "$nn" "${h%% *}"
     done
   done <<<"$plan"

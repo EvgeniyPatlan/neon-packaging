@@ -25,7 +25,8 @@ setup() {
 @test "ext_validate: each defect yields exactly one problem naming the field" {
   local pair f field
   for pair in bad-sha:source.sha256 bad-major:pg_majors unknown-depends:depends \
-    cycle:depends control-null:skip_create bad-type:type bad-patch:patches; do
+    cycle:depends control-null:skip_create bad-type:type bad-patch:patches \
+    test-not-map:test dup-major:pg_majors dup-package:package bad-url:source.url; do
     f="${pair%%:*}"
     field="${pair##*:}"
     run ext_validate "$FX/$f.yaml"
@@ -121,4 +122,52 @@ setup() {
   [ "$h14" != "$h17" ]
   if grep -qP '^online_advisor\t16\t' <<<"$output"; then false; fi
   grep -qP '^online_advisor\t17\t' <<<"$output"
+}
+
+@test "every public function fails loudly on a missing or invalid manifest" {
+  local f
+  for f in "$FX/nonexistent.yaml" "$FX/invalid.yaml"; do
+    run ext_validate "$f"
+    [ "$status" -ne 0 ]
+    run ext_plan "$f" all
+    [ "$status" -ne 0 ]
+    [ -n "$output" ]
+    run ext_plan "$f" none
+    [ "$status" -ne 0 ]
+    run ext_plan "$f" a
+    [ "$status" -ne 0 ]
+    run ext_entry_json "$f" a 14
+    [ "$status" -ne 0 ]
+    [ -n "$output" ]
+    run ext_entry_hashes "$f" all
+    [ "$status" -ne 0 ]
+    run ext_pkg_name "$f" a
+    [ "$status" -ne 0 ]
+  done
+}
+
+@test "ext_entry_json return codes: 1 unsupported major, 2 bad manifest, 3 unknown name" {
+  run ext_entry_json "$M" online_advisor 16
+  [ "$status" -eq 1 ]
+  run ext_entry_json "$FX/invalid.yaml" a 14
+  [ "$status" -eq 2 ]
+  run ext_entry_json "$M" nope 14
+  [ "$status" -eq 3 ]
+}
+
+@test "ext_entry_hashes does not hash empty output when ext_entry_json fails" {
+  ext_entry_json() { return 1; }
+  run ext_entry_hashes "$M" pgvector
+  [ "$status" -ne 0 ]
+  [ -z "$output" ]
+}
+
+@test "ext_pkg_name applies the default and honours package:" {
+  run ext_pkg_name "$M" pg_hint_plan
+  [ "$status" -eq 0 ]
+  [ "$output" = "pg-hint-plan" ]
+  run ext_pkg_name "$FX/dup-package.yaml" b
+  [ "$output" = "a" ]
+  run ext_pkg_name "$M" nope
+  [ "$status" -eq 3 ]
 }
