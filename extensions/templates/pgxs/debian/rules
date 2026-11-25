@@ -9,7 +9,7 @@ TMPDIR_PKG := $(CURDIR)/debian/tmp
 # The minimum server version: epoch:major.minor of the installed -dev package,
 # e.g. 1:17.5+neon8475-1.trixie -> 1:17.5. The builder exports NEON_PG_MINOR;
 # a manual build derives it the same way.
-PG_MINOR = $(or $(NEON_PG_MINOR),$(shell dpkg-query -W -f='$${Version}' neon-postgresql-@PG_MAJOR@-dev | sed -E 's/^([0-9]+:)?([0-9]+)\.([0-9]+).*/\1\2.\3/'))
+PG_MINOR = $(or $(NEON_PG_MINOR),$(shell dpkg-query -W -f='$${Version}' neon-postgresql-@PG_MAJOR@-dev | sed -nE 's/^([0-9]+:)?([0-9]+)\.([0-9]+).*/\1\2.\3/p'))
 
 %:
 	dh $@
@@ -23,13 +23,14 @@ override_dh_auto_configure:
 override_dh_auto_clean:
 
 override_dh_auto_build:
+	sh debian/install-guard before @PG_MAJOR@
 	$(MAKE) PG_CONFIG=$(PG_CONFIG) @MAKE_ARGS@
 
-# install guard: the install must land in debian/tmp/opt/neon/v@PG_MAJOR@ only,
+# install guard: (snapshot taken before the build) the build and install must land in debian/tmp/opt/neon/v@PG_MAJOR@ only,
 # must not write to the live /opt/neon/v@PG_MAJOR@ and must not install a file
 # that neon-postgresql-@PG_MAJOR@ (or its -dev package) already ships.
 override_dh_auto_install:
-	sh debian/install-guard before @PG_MAJOR@
+	sh debian/install-guard pre-install @PG_MAJOR@
 	$(MAKE) install DESTDIR=$(TMPDIR_PKG) PG_CONFIG=$(PG_CONFIG) @MAKE_ARGS@
 	sh debian/install-guard after @PG_MAJOR@
 	@TRUSTED_STEP@

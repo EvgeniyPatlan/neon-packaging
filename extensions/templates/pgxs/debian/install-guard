@@ -1,7 +1,8 @@
 #!/bin/sh
-# Usage: install-guard before|after MAJOR
-# Run around `make install DESTDIR=debian/tmp` of an extension. `before` records
-# the live /opt/neon/vMAJOR files and the top of debian/; `after` fails (naming
+# Usage: install-guard before|pre-install|after MAJOR
+# Run around the build and `make install DESTDIR=debian/tmp` of an extension.
+# `before` (before the build) records the live /opt/neon/vMAJOR files (path, size,
+# mtime, inode) and `pre-install` the top of debian/; `after` fails (naming
 # the offending files) if the install:
 #   - wrote into the live tree instead of debian/tmp (it ignored DESTDIR),
 #   - wrote into debian/ outside debian/tmp (e.g. $(DESTDIR)/../x),
@@ -10,8 +11,8 @@
 #   - installed a file that neon-postgresql-MAJOR (or -dev) already ships.
 # GUARD_LIVE_ROOT (default /opt/neon) and GUARD_SRC_ROOT (default .) exist for tests.
 set -eu
-mode="${1:?usage: install-guard before|after MAJOR}"
-nn="${2:?usage: install-guard before|after MAJOR}"
+mode="${1:?usage: install-guard before|pre-install|after MAJOR}"
+nn="${2:?usage: install-guard before|pre-install|after MAJOR}"
 live="${GUARD_LIVE_ROOT:-/opt/neon}/v$nn"
 top="${GUARD_SRC_ROOT:-.}"
 tmp="$top/debian/tmp"
@@ -27,9 +28,11 @@ fail() {
   exit 1
 }
 
+# One line per live file: path, size, mtime, inode. A changed line means the
+# file was overwritten, even if its path was already there.
 live_files() {
   if [ -d "$live" ]; then
-    find "$live" \( -type f -o -type l \) | sed "s|^$live/||" | sort
+    find "$live" \( -type f -o -type l \) -printf '%P\t%s\t%T@\t%i\n' | sort
   fi
 }
 
@@ -42,13 +45,20 @@ case "$mode" in
     rm -rf "$state"
     mkdir -p "$state"
     live_files >"$state/live.before"
+    cut -f1 "$state/live.before" >"$state/live.before.paths"
+    debian_entries >"$state/debian.before"
+    ;;
+  pre-install)
+    # debhelper writes its own files into debian/ between the build and the
+    # install step, so the debian/ snapshot is retaken right before the install.
+    [ -d "$state" ] || fail "no snapshot; 'before' did not run" ""
     debian_entries >"$state/debian.before"
     ;;
   after)
     [ -f "$state/live.before" ] || fail "no snapshot; 'before' did not run" ""
     live_files >"$state/live.after"
-    new="$(comm -13 "$state/live.before" "$state/live.after")"
-    [ -z "$new" ] || fail "the install wrote into the live $live instead of debian/tmp (DESTDIR ignored):" "$new"
+    new="$(comm -13 "$state/live.before" "$state/live.after" | cut -f1 | sort -u)"
+    [ -z "$new" ] || fail "the install added or changed files in the live $live instead of debian/tmp (DESTDIR ignored):" "$new"
     debian_entries >"$state/debian.after"
     new="$(comm -13 "$state/debian.before" "$state/debian.after")"
     [ -z "$new" ] || fail "the install wrote into debian/ outside debian/tmp:" "$new"
@@ -61,11 +71,11 @@ case "$mode" in
       fail "nothing was installed under debian/tmp/opt/neon/v$nn" ""
     fi
     find "$dest" \( -type f -o -type l \) | sed "s|^$dest/||" | sort >"$state/dest.files"
-    new="$(comm -12 "$state/live.before" "$state/dest.files")"
-    [ -z "$new" ] || fail "these files are already shipped by neon-postgresql-$nn (or its -dev package):" "$new"
+    new="$(comm -12 "$state/live.before.paths" "$state/dest.files")"
+    [ -z "$new" ] || fail "these files are already present in the build environment (owned by an installed package):" "$new"
     ;;
   *)
-    printf 'usage: install-guard before|after MAJOR\n' >&2
+    printf 'usage: install-guard before|pre-install|after MAJOR\n' >&2
     exit 2
     ;;
 esac

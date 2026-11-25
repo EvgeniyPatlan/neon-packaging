@@ -346,11 +346,14 @@ fake_install() {
 @test "guard: a write to DESTDIR/../escape fails naming the file" {
   guard_setup
   sh "$G" before 17
+  : >"$T/pkg/debian/debhelper-bookkeeping"
+  sh "$G" pre-install 17
   fake_install lib/postgresql/vector.so
   : >"$T/pkg/debian/escape"
   run sh "$G" after 17
   [ "$status" -ne 0 ]
   [[ "$output" == *"install guard"* && "$output" == *"escape"* ]]
+  [[ "$output" != *"debhelper-bookkeeping"* ]]
 }
 
 @test "guard: files in debian/tmp outside opt/neon/vNN fail" {
@@ -399,4 +402,72 @@ fake_install() {
   run sh "$G" after 17
   [ "$status" -ne 0 ]
   [[ "$output" == *"install guard"* ]]
+}
+
+@test "guard: an install that overwrote a file already in the live tree fails naming it" {
+  guard_setup
+  sh "$G" before 17
+  printf 'clobbered by a Makefile that ignored DESTDIR\n' >"$T/live/v17/lib/postgresql/plpgsql.so"
+  fake_install lib/postgresql/vector.so
+  run sh "$G" after 17
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"install guard"* && "$output" == *"lib/postgresql/plpgsql.so"* ]]
+}
+
+@test "guard: touching a live file without changing it is still caught (mtime)" {
+  guard_setup
+  sh "$G" before 17
+  sleep 1
+  touch "$T/live/v17/bin/pg_config"
+  fake_install lib/postgresql/vector.so
+  run sh "$G" after 17
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"bin/pg_config"* ]]
+}
+
+@test "trusted must be a boolean" {
+  sed -i '0,/trusted: true/s//trusted: "yes"/' "$T/m.yaml"
+  run build a --get_sources=1
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"trusted"* && "$output" == *"boolean"* ]]
+}
+
+@test "trusted missing is rejected" {
+  sed -i '0,/    trusted: true/{/    trusted: true/d}' "$T/m.yaml"
+  run build a --get_sources=1
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"trusted"* ]]
+}
+
+@test "extra_sources dest under debian/ is rejected" {
+  sed -i 's|sql/ext--0.9.sql|debian/rules|' "$T/m.yaml"
+  run build a --get_sources=1
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"dest"* ]]
+}
+
+@test "get_sources clears stale source_deb files of the product" {
+  mkdir -p "$W/source_deb"
+  for s in _0.9-1.dsc _0.9-1.debian.tar.xz _0.9-1_source.changes _0.9.orig.tar.gz; do
+    : >"$W/source_deb/neon-postgresql-17-a$s"
+  done
+  : >"$W/source_deb/neon-postgresql-17-bee_1.0-1.dsc"
+  build a --get_sources=1 2>/dev/null
+  run ls "$W/source_deb"
+  [ "$output" = "neon-postgresql-17-bee_1.0-1.dsc" ]
+}
+
+@test "control Homepage is derived from a github source url only" {
+  render a
+  if grep -q '^Homepage:' "$T/debian/control"; then false; fi
+  sed -i "s|file://$T/ext.tar.gz|https://github.com/own/rep/archive/refs/tags/v1.tar.gz|" "$T/m.yaml"
+  render b
+  grep -qx 'Homepage: https://github.com/own/rep' "$T/debian/control"
+}
+
+@test "rules: the PG_MINOR fallback prints nothing for a non-matching version" {
+  render a
+  grep -qF "sed -nE 's/^([0-9]+:)?([0-9]+)\\.([0-9]+).*/\\1\\2.\\3/p'" "$T/debian/rules"
+  run sed -nE 's/^([0-9]+:)?([0-9]+)\.([0-9]+).*/\1\2.\3/p' <<<"garbage"
+  [ -z "$output" ]
 }

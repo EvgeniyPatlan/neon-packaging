@@ -88,9 +88,10 @@ load_entry() {
   RELEASE="$(entry_field '.release // empty')"
   RELEASE="${RELEASE:-$DEB_RELEASE_EXT}"
   CONTROL="$(entry_field '.control // empty')"
-  TRUSTED="$(entry_field '.trusted // false')"
+  TRUSTED="$(entry_field '.trusted | if type == "boolean" then tostring else "invalid" end')"
   MAKE_ARGS="$(entry_field '.make_args // ""')"
 
+  [[ "$TRUSTED" != invalid ]] || ext_die "trusted must be a boolean (true or false), got $(entry_field '.trusted | tojson')"
   [[ "$(entry_field '.type')" == pgxs ]] || ext_die "unsupported type '$(entry_field '.type')' (only pgxs)"
   [[ "$VERSION" =~ ^[0-9][A-Za-z0-9.+~]*$ ]] || ext_die "invalid version '$VERSION'"
   [[ "$RELEASE" =~ ^[0-9]+$ ]] || ext_die "invalid release '$RELEASE'"
@@ -107,8 +108,8 @@ load_entry() {
       ext_die "patch '$p' must be compute/patches/*.patch or overrides/$EXT_NAME/patches/*.patch"
   done < <(entry_field '(.patches // [])[]')
   while IFS= read -r dest; do
-    [[ -n "$dest" && "$dest" != /* && ! "$dest" =~ (^|/)\.\.(/|$) ]] ||
-      ext_die "extra_sources dest '$dest' must be a relative path without .."
+    [[ -n "$dest" && "$dest" != /* && "$dest" != debian/* && ! "$dest" =~ (^|/)\.\.(/|$) ]] ||
+      ext_die "extra_sources dest '$dest' must be a relative path without .. and outside debian/"
   done < <(entry_field '(.extra_sources // [])[].dest')
   for n in $(entry_field '(.depends // [])[]'); do
     ext_pkg_name "$EXT_MANIFEST" "$n" >/dev/null || ext_die "unknown dependency '$n'"
@@ -174,6 +175,19 @@ stage_patches() {
   done < <(entry_field '(.patches // [])[]')
 }
 
+# write_props TARBALL -> the properties file, last, through a temp name: a
+# failure earlier leaves no marker.
+write_props() {
+  local tarball="$1" k
+  local -a kv=(PRODUCT "$PRODUCT" NAME "$EXT_NAME" PG_MAJOR "$PG_MAJOR" VERSION "$VERSION"
+    RELEASE "$RELEASE" SOURCE_URL "$SOURCE_URL" SOURCE_SHA256 "$SOURCE_SHA256"
+    TARBALL "source_tarball/$(basename "$tarball")" NEON_SHA "$NEON_SHA")
+  for ((k = 0; k < ${#kv[@]}; k += 2)); do
+    prop_set "$PROPS.part" "${kv[k]}" "${kv[k + 1]}"
+  done
+  mv -f "$PROPS.part" "$PROPS"
+}
+
 get_sources() {
   local stage dl url sha file tarball n i dest
   stage="$SRCROOT/$PRODUCT-$VERSION"
@@ -182,6 +196,10 @@ get_sources() {
   rm -f "$PROPS" "$PROPS".part*
   if [[ -d "$WORKDIR/source_tarball" ]]; then
     find "$WORKDIR/source_tarball" -maxdepth 1 -name "${PRODUCT}_*.orig.tar.gz*" -delete
+  fi
+  # A resumed --build_deb must not find an older dsc of this product.
+  if [[ -d "$WORKDIR/source_deb" ]]; then
+    find "$WORKDIR/source_deb" -maxdepth 1 -name "${PRODUCT}_*" -delete
   fi
 
   dl="$SRCROOT/ext-dl/$EXT_NAME-$PG_MAJOR"
@@ -219,17 +237,7 @@ get_sources() {
   mv -f "$tarball.part" "$tarball"
   rm -rf "$dl"
 
-  # Properties last, through a temp name: a failure above leaves no marker.
-  prop_set "$PROPS.part" PRODUCT "$PRODUCT"
-  prop_set "$PROPS.part" NAME "$EXT_NAME"
-  prop_set "$PROPS.part" PG_MAJOR "$PG_MAJOR"
-  prop_set "$PROPS.part" VERSION "$VERSION"
-  prop_set "$PROPS.part" RELEASE "$RELEASE"
-  prop_set "$PROPS.part" SOURCE_URL "$SOURCE_URL"
-  prop_set "$PROPS.part" SOURCE_SHA256 "$SOURCE_SHA256"
-  prop_set "$PROPS.part" TARBALL "source_tarball/$(basename "$tarball")"
-  prop_set "$PROPS.part" NEON_SHA "$NEON_SHA"
-  mv -f "$PROPS.part" "$PROPS"
+  write_props "$tarball"
   log_info "$PRODUCT $VERSION-$RELEASE: $tarball"
 }
 
@@ -244,6 +252,16 @@ trusted_step() {
   # shellcheck disable=SC2016  # make and sh expand these, not us
   printf 'f=$(TMPDIR_PKG)/opt/neon/v%s/share/postgresql/extension/%s.control; test -f "$$f" || { echo "missing $$f" >&2; exit 1; }; grep -qx "trusted = true" "$$f" || printf '\''\\ntrusted = true\\n'\'' >>"$$f"\n' \
     "$PG_MAJOR" "$CONTROL"
+}
+
+# homepage_line -> "Homepage: https://github.com/<owner>/<repo>" for a github.com
+# source url, else nothing (the control template drops the empty line).
+homepage_line() {
+  local url
+  url="$(entry_field '.source.url')"
+  if [[ "$url" =~ ^https://github\.com/([^/]+)/([^/]+)/ ]]; then
+    printf 'Homepage: https://github.com/%s/%s\n' "${BASH_REMATCH[1]}" "${BASH_REMATCH[2]}"
+  fi
 }
 
 # render_debian DEST -> the debian/ tree for this entry merged into DEST
@@ -262,10 +280,12 @@ render_debian() {
   tmp="$(mktemp -d)"
   render_template "$TEMPLATE_DIR" "$tmp" "PRODUCT=$PRODUCT" "PG_MAJOR=$PG_MAJOR" \
     "NAME=$EXT_NAME" "VERSION=$VERSION" "MAINTAINER=$MAINTAINER" \
-    "SOURCE_URL=$(entry_field '.source.url')" "BUILD_DEPS=$build_deps" \
+    "SOURCE_URL=$(entry_field '.source.url')" "HOMEPAGE_LINE=$(homepage_line)" "BUILD_DEPS=$build_deps" \
     "EXT_DEPS=$ext_deps" "RUNTIME_DEPS=$runtime_deps" "MAKE_ARGS=$MAKE_ARGS" \
     "TRUSTED_STEP=$(trusted_step)"
-  mv "$tmp/control.in" "$tmp/control"
+  # an empty HOMEPAGE_LINE leaves two blank lines between the stanzas: squeeze them
+  cat -s "$tmp/control.in" >"$tmp/control"
+  rm -f "$tmp/control.in"
   mv "$tmp/copyright.in" "$tmp/copyright"
   mv "$tmp/lintian-overrides.in" "$tmp/$PRODUCT.lintian-overrides"
   printf 'opt/neon/v%s\n' "$PG_MAJOR" >"$tmp/$PRODUCT.install"

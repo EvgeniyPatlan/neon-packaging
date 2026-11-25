@@ -5,6 +5,7 @@ Maintainer: @MAINTAINER@
 Build-Depends: debhelper-compat (= 13), neon-postgresql-@PG_MAJOR@-dev@BUILD_DEPS@
 Standards-Version: 4.7.2
 Rules-Requires-Root: no
+@HOMEPAGE_LINE@
 
 Package: @PRODUCT@
 Architecture: any
