@@ -39,7 +39,7 @@ stage_files() {
     neon) echo neon docker/builder/Dockerfile build-all.sh common/common-functions.sh common/run-in-docker.sh ;;
     extensions) echo extensions common/extensions.yaml common/common-functions.sh common/run-in-docker.sh \
       docker/builder/Dockerfile build-all.sh ;;
-    images) echo docker/storage docker/compute docker/builder/Dockerfile build-all.sh common ;;
+    images) echo docker/storage docker/compute docker/builder/Dockerfile build-all.sh common extensions/lib/stage.sh ;;
     test-l1) echo tests/level1-packages.sh tests/lib tests/lintian tests/level1.d common/versions.sh ;;
     test-l2) echo tests/level2-stack.sh tests/lib/level2-container.sh tests/lib/level2-cases.sh \
       tests/lib/run-group.sh tests/lib/case-emit.sh tests/lib/junit.sh tests/lib/majors.sh common/versions.sh \
@@ -567,10 +567,21 @@ refresh_repo_index() {
     bash -c 'source /packaging/common/common-functions.sh && refresh_local_repo /build/deb /build/repo'
 }
 
+# invalidate_stamp STAGE -> replaces the hash line of STAGE's stamp, keeping
+# its output list: while the stage runs (and after it fails) the stamp is never
+# current, but a later successful run still prunes the outputs it lists.
+invalidate_stamp() {
+  local stamp="$BUILDDIR/.stamps/$1"
+  [[ -f "$stamp" ]] || return 0
+  { echo invalidated; tail -n +2 "$stamp"; } >"$stamp.tmp"
+  mv -f "$stamp.tmp" "$stamp"
+}
+
 run_stage() {
   local stage="$1" hash="$2" log="$BUILDDIR/logs/$1.log" rc=0 outputs=()
   STAGE_OUTPUTS_FILE="$(mktemp "$BUILDDIR/.stamps/.outputs.XXXXXX")"
   export STAGE_OUTPUTS_FILE
+  invalidate_stamp "$stage"
   log_info "stage $stage: start (log: $log)"
   # Subshell: errexit is active and `exit`/`die` only end the stage. It must
   # not be a condition of `if`/`||`, or errexit would be suppressed.

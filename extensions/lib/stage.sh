@@ -39,6 +39,8 @@ validate_extensions_sel() {
     # shellcheck disable=SC2086  # names is a space-separated list
     contains "$n" $names || die "unknown extension '$n'; valid names: ${names% }" 2
   done
+  # one spelling per selection, so a,b and b,a hash the same
+  EXTENSIONS="$(tr ',' '\n' <<<"$EXTENSIONS" | LC_ALL=C sort -u | paste -sd, -)"
 }
 
 ext_csv() { local IFS=,; printf '%s\n' "$*"; }
@@ -140,7 +142,10 @@ ext_run_batch() {
   esac
   log_info "extensions v$nn: $phase for $*"
   ext_cmd run-batch.sh "$nn" "--names=$(ext_csv "$@")" "${flags[@]}"
-  "$ROOT/common/run-in-docker.sh" "${opts[@]}" "$image" "$BUILDDIR" -- "${BUILD_CMD[@]}"
+  # A crashed container leaves no result lines: its names become failures.
+  rm -f "$BUILDDIR/extensions/results-$nn-$phase.tsv"
+  "$ROOT/common/run-in-docker.sh" "${opts[@]}" "$image" "$BUILDDIR" -- "${BUILD_CMD[@]}" ||
+    log_error "extensions v$nn: the $phase container failed (rc $?); names without a result count as failed"
   ext_read_results "$nn" "$phase" "$@"
 }
 
@@ -161,9 +166,17 @@ ext_deps_image() {
     trap 'docker rm -f "$cname" >/dev/null 2>&1 || true' EXIT
     log_info "extensions v$nn: deps for $*"
     ext_cmd run-batch.sh "$nn" "--names=$(ext_csv "$@")" --install_deps=1
-    "$ROOT/common/run-in-docker.sh" --keep --name="$cname" "$builder" "$BUILDDIR" -- "${BUILD_CMD[@]}"
+    rm -f "$BUILDDIR/extensions/results-$nn-deps.tsv"
+    if ! "$ROOT/common/run-in-docker.sh" --keep --name="$cname" "$builder" "$BUILDDIR" -- "${BUILD_CMD[@]}"; then
+      log_error "extensions v$nn: the deps container failed; names without a result count as failed"
+      exit 0
+    fi
     ext_read_results "$nn" deps "$@"
     mapfile -t ok < <(ext_todo_of "$@")
+    # The image may also hold packages a failed name half-installed; its tag
+    # names only the names that succeeded, so this only matters for a later
+    # batch of exactly those names, and extra Build-Depends there are harmless
+    # for a build that does not use them.
     ((${#ok[@]} == 0)) || docker commit "$cname" "$(ext_deps_tag "$nn" "$builder" "${ok[@]}")" >/dev/null
   )
   ext_read_results "$nn" deps "$@"
@@ -321,6 +334,18 @@ ext_image_debs() {
   shopt -u nullglob
 }
 
+# ext_mark_gaps_pending -> with known gaps, records an output that never
+# exists, so the stage stays stale and the next run retries the gap pairs
+# (everything else is sub-stamped); run_stage's pruning skips missing files.
+ext_mark_gaps_pending() {
+  local n
+  n="$(grep -c . "$BUILDDIR/extensions/known_gaps.tsv" || true)"
+  ((n > 0)) || return 0
+  rm -f "$BUILDDIR/extensions/.gaps-pending"
+  add_output "$BUILDDIR/extensions/.gaps-pending"
+  log_info "extensions: $n known gap(s); the extensions stage will retry them on the next run"
+}
+
 stage_extensions() {
   local builder nn dev
   mkdir -p "$BUILDDIR/extensions"
@@ -344,5 +369,6 @@ stage_extensions() {
   add_output "$BUILDDIR/extensions/known_gaps.tsv"
   for nn in $EXT_MAJORS; do ext_build_major "$nn" "$builder"; done
   ext_write_level1
+  ext_mark_gaps_pending
   ((${#EXT_MUST_FAILED[@]} == 0)) || die "must-have extension(s) failed: $(printf '%s, ' "${EXT_MUST_FAILED[@]}" | sed 's/, $//')"
 }

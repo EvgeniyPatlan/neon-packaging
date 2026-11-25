@@ -50,6 +50,7 @@ for a in "${args[@]}"; do
   esac
 done
 echo "batch $nn $phase $names" >>"$FAKE_T/calls"
+if grep -qx "CRASH $nn $phase" "$FAKE_T/failspec"; then exit 1; fi
 res="$FAKE_B/extensions/results-$nn-$phase.tsv"
 mkdir -p "$FAKE_B/extensions"
 : >"$res"
@@ -466,4 +467,87 @@ FAKE
     [ "$status" -eq 2 ]
   done
   [ ! -e "$T/builder.calls" ]
+}
+
+# --- fix round 1 ----------------------------------------------------------
+
+@test "a known gap keeps the stage stale; re-runs retry only the gap pair until it builds" {
+  echo "hypopg 16 deb" >"$T/failspec"
+  run_ext --pg_majors=16,17
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"1 known gap(s); the extensions stage will retry them on the next run"* ]]
+  grep -qx "$B/extensions/.gaps-pending" "$B/.stamps/extensions"
+  [ ! -e "$B/extensions/.gaps-pending" ]
+  run_ext --pg_majors=16,17 --dry_run
+  [[ "$output" == *"would run: extensions (stale)"* ]]
+  images_hash() { ba --builddir="$B" --stages=images --pg_majors=16,17 --hash_of=images; }
+  h1="$(images_hash)"
+  # the gap still fails: only that pair is retried, downstream hashes do not move
+  : >"$T/calls"
+  run_ext --pg_majors=16,17
+  [ "$status" -eq 0 ]
+  [ "$(batches)" = "$(printf '%s\n' 'batch 16 src hypopg' 'batch 16 deps hypopg' 'batch 16 deb hypopg')" ]
+  [ "$(images_hash)" = "$h1" ]
+  grep -qx "$B/extensions/.gaps-pending" "$B/.stamps/extensions"
+  # the gap is fixed: only that pair builds, and the stage is current afterwards
+  : >"$T/failspec"
+  : >"$T/calls"
+  run_ext --pg_majors=16,17
+  [ "$status" -eq 0 ]
+  [ "$(batches)" = "$(printf '%s\n' 'batch 16 src hypopg' 'batch 16 deb hypopg')" ]
+  [ ! -s "$B/extensions/known_gaps.tsv" ]
+  run grep -c gaps-pending "$B/.stamps/extensions"
+  [ "$output" = 0 ]
+  grep -qx neon-postgresql-16-hypopg "$B/extensions/built-16.list"
+  run_ext --pg_majors=16,17 --dry_run
+  [[ "$output" == *"would run: extensions (current-skip)"* ]]
+}
+
+@test "the gaps-pending marker is never pruned or treated as a file" {
+  run bash -c 'source "$1/build-all.sh"; BUILDDIR="$2"; safe_to_prune "$2/extensions/.gaps-pending"' _ "$ROOT" "$B"
+  [ "$status" -eq 1 ]
+  run bash -c 'source "$1/build-all.sh"; stage_mark_done "$2/.stamps" extensions h "$2/extensions/.gaps-pending"
+    stage_is_current "$2/.stamps" extensions h' _ "$ROOT" "$B"
+  [ "$status" -eq 1 ]
+}
+
+@test "the images stage hash covers extensions/lib/stage.sh" {
+  mkdir -p "$T/copy/docker"
+  cp -a "$ROOT/build-all.sh" "$ROOT/common" "$ROOT/postgres" "$ROOT/neon" "$ROOT/extensions" "$ROOT/tests" "$T/copy/"
+  cp -a "$ROOT/docker/builder" "$ROOT/docker/storage" "$ROOT/docker/compute" "$ROOT/docker/tools" "$T/copy/docker/"
+  a="$("$T/copy/build-all.sh" --builddir="$B" --branch="$SHA" --hash_of=images)"
+  echo '# changed' >>"$T/copy/extensions/lib/stage.sh"
+  b="$("$T/copy/build-all.sh" --builddir="$B" --branch="$SHA" --hash_of=images)"
+  [ "$a" != "$b" ]
+}
+
+@test "--extensions lists are sorted and de-duplicated before hashing" {
+  a="$(ba --builddir="$B" --hash_of=extensions --extensions=pgvector,online_advisor)"
+  b="$(ba --builddir="$B" --hash_of=extensions --extensions=online_advisor,pgvector)"
+  c="$(ba --builddir="$B" --hash_of=extensions --extensions=pgvector,online_advisor,pgvector)"
+  d="$(ba --builddir="$B" --hash_of=extensions --extensions=pgvector)"
+  [ "$a" = "$b" ]
+  [ "$a" = "$c" ]
+  [ "$a" != "$d" ]
+}
+
+@test "a crashed batch container turns its names into failures, never stale results" {
+  run_ext --pg_majors=17
+  [ "$status" -eq 0 ]
+  echo "CRASH 17 deb" >"$T/failspec"
+  run_ext --pg_majors=17 --force
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"extensions v17: the deb container failed"* ]]
+  [[ "$output" == *"must-have extension(s) failed: pg_cron v17 (no result recorded), pgvector v17 (no result recorded)"* ]]
+  grep -qx "$(printf 'hypopg\t17\tdeb\tno result recorded')" "$B/extensions/known_gaps.tsv"
+}
+
+@test "a crashed deps container is a failure too and nothing is committed" {
+  echo "CRASH 17 deps" >"$T/failspec"
+  run_ext --pg_majors=17
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"pg_cron v17 (no result recorded)"* ]]
+  run grep -c '^docker commit' "$T/calls"
+  [ "$output" = 0 ]
+  grep -q '^docker rm -f neon-pkg-deps-' "$T/calls"
 }

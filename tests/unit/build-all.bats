@@ -542,14 +542,14 @@ run_stage_with() {
   [ "$(jq -r '.packages[0].version' "$T/build-manifest.json")" = 0.2-1.trixie ]
 }
 
-@test "a failed stage prunes nothing and keeps its old stamp" {
+@test "a failed stage prunes nothing and keeps its old outputs in an invalidated stamp" {
   mkdir -p "$T/deb"
   touch "$T/deb/old.deb"
   stamp postgres "$T/deb/old.deb"
   run_stage_with postgres "false"
   [ "$status" -ne 0 ]
   [ -e "$T/deb/old.deb" ]
-  [ "$(head -n1 "$T/.stamps/postgres")" = oldhash ]
+  [ "$(cat "$T/.stamps/postgres")" = "$(printf 'invalidated\n%s' "$T/deb/old.deb")" ]
 }
 
 @test "pruning never removes files outside the build dir or listed by another stage" {
@@ -596,5 +596,25 @@ run_stage_with() {
     stage_postgres() { :; }; run_stage postgres newhash' _ "$ROOT" "$T"
   [ "$status" -ne 0 ]
   [[ "$output" == *"refreshing the repo/ index failed"* ]]
-  [ "$(head -n1 "$T/.stamps/postgres")" = oldhash ]
+  [ "$(head -n1 "$T/.stamps/postgres")" = invalidated ]
+}
+
+@test "a failing forced run invalidates the stamp; a later success still prunes the old outputs" {
+  source "$ROOT/common/versions.sh"
+  source "$ROOT/common/common-functions.sh"
+  mkdir -p "$T/deb" "$T/logs"
+  touch "$T/deb/old.deb"
+  h="$("$BA" --builddir="$T" --hash_of=postgres)"
+  stage_mark_done "$T/.stamps" postgres "$h" "$T/deb/old.deb"
+  run bash -c 'source "$1/build-all.sh"; stage_postgres() { false; }; main --builddir="$2" --stages=postgres --force' _ "$ROOT" "$T"
+  [ "$status" -ne 0 ]
+  [ "$(head -n1 "$T/.stamps/postgres")" = invalidated ]
+  [ "$(sed -n 2p "$T/.stamps/postgres")" = "$T/deb/old.deb" ]
+  run "$BA" --builddir="$T" --dry_run --stages=postgres
+  [[ "$output" == *"would run: postgres (stale)"* ]]
+  run_stage_with postgres "touch $T/deb/new.deb; add_output $T/deb/new.deb"
+  [ "$status" -eq 0 ]
+  [ ! -e "$T/deb/old.deb" ]
+  [ -e "$T/deb/new.deb" ]
+  [ "$(head -n1 "$T/.stamps/postgres")" = newhash ]
 }
