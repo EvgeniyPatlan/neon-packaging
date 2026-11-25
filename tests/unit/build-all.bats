@@ -322,3 +322,24 @@ run_with_stage() {
     [[ "$files" == *"$p"* ]]
   done
 }
+
+@test "test-l2 stage hash covers its script and libs and changes with repo debs" {
+  files="$(sed -n '/^stage_files()/,/^}/p' "$BA")"
+  local p
+  for p in tests/level2-stack.sh tests/lib/level2-container.sh tests/lib/run-group.sh \
+    tests/lib/case-emit.sh tests/lib/junit.sh; do
+    [[ "$files" == *"$p"* ]]
+  done
+  mkdir -p "$T/repo"
+  echo a >"$T/repo/neon-local-tools_0.1-1.trixie_amd64.deb"
+  h1="$("$BA" --builddir="$T" --hash_of=test-l2)"
+  echo changed >"$T/repo/neon-local-tools_0.1-1.trixie_amd64.deb"
+  h2="$("$BA" --builddir="$T" --hash_of=test-l2)"
+  [ "$h1" != "$h2" ]
+}
+
+@test "test-l2 stage hash depends on the selected pg majors" {
+  h1="$("$BA" --builddir="$T" --hash_of=test-l2 --stages=test-l2 --pg_majors=17)"
+  h2="$("$BA" --builddir="$T" --hash_of=test-l2 --stages=test-l2 --pg_majors=16,17)"
+  [ "$h1" != "$h2" ]
+}
