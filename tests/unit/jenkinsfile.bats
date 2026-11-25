@@ -55,7 +55,8 @@ stage_timeouts() {
 }
 
 @test "parameters are never interpolated by Groovy into sh steps" {
-  if jf_code | grep -E '\$\{ *(params\.)?(NEON_REPO|NEON_BRANCH|PG_MAJORS|FORCE)'; then false; fi
+  # The only allowed interpolation is the boolean FORCE in the environment block.
+  if jf_code | grep -v '^ *FORCE_ARG = ' | grep -E '\$\{ *(params\.)?(NEON_REPO|NEON_BRANCH|PG_MAJORS|FORCE|NEON_)'; then false; fi
   if jf_code | grep -E 'sh +"'; then false; fi
   if jf_code | grep -E 'sh +"""'; then false; fi
 }
