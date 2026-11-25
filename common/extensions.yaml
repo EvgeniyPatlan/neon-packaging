@@ -395,8 +395,9 @@ extensions:
     control: pg_partman
     must_have: true
     trusted: true
-    # bin/common/*.py helper scripts are installed into /opt/neon/vNN/bin.
-    runtime_depends: [python3]
+    # bin/common/*.py helper scripts are installed into /opt/neon/vNN/bin;
+    # they import psycopg2.
+    runtime_depends: [python3, python3-psycopg2]
     patches:
       - overrides/pg_partman/patches/python3-shebang.patch
 

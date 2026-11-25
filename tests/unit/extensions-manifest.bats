@@ -283,7 +283,7 @@ setup() {
   [ "$(jq -c .copyright <<<"$output")" = '["Copyright (c) 2010-2024, A"]' ]
 }
 
-@test "the real manifest: every entry and per_major override has copyright lines" {
+@test "the real manifest: every entry and per_major override has copyright lines; pg_partman needs psycopg2" {
   run jq -r '.extensions | to_entries[] | select((.value.copyright | type) != "array" or (.value.copyright | length) == 0) | .key' \
     < <(yq -o=json . "$M")
   [ -z "$output" ]
@@ -293,4 +293,6 @@ setup() {
   [ "$(jq -r '.copyright[0]' <<<"$output")" = "Copyright (c) 2012-2023, NIPPON TELEGRAPH AND TELEPHONE CORPORATION" ]
   run ext_entry_json "$M" pg_hint_plan 17
   [ "$(jq -r '.copyright[0]' <<<"$output")" = "Copyright (c) 2012-2024, NIPPON TELEGRAPH AND TELEPHONE CORPORATION" ]
+  run ext_entry_json "$M" pg_partman 17
+  [ "$(jq -c .runtime_depends <<<"$output")" = '["python3","python3-psycopg2"]' ]
 }
