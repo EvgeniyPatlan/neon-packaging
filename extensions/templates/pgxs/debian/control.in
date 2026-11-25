@@ -1,0 +1,14 @@
+Source: @PRODUCT@
+Section: database
+Priority: optional
+Maintainer: @MAINTAINER@
+Build-Depends: debhelper-compat (= 13), neon-postgresql-@PG_MAJOR@-dev@BUILD_DEPS@
+Standards-Version: 4.7.2
+Rules-Requires-Root: no
+
+Package: @PRODUCT@
+Architecture: any
+Depends: neon-postgresql-@PG_MAJOR@ (>= ${neon:PgMinor}), @EXT_DEPS@@RUNTIME_DEPS@${shlibs:Depends}, ${misc:Depends}
+Description: @NAME@ extension for Neon PostgreSQL @PG_MAJOR@
+ The @NAME@ @VERSION@ PostgreSQL extension, built against the Neon PostgreSQL
+ @PG_MAJOR@ packages and installed under /opt/neon/v@PG_MAJOR@.

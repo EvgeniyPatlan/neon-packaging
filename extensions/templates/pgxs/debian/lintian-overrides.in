@@ -1,0 +1,2 @@
+# Installed under /opt/neon/v@PG_MAJOR@ by design (never /usr).
+dir-or-file-in-opt

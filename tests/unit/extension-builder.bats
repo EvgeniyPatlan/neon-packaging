@@ -1,0 +1,402 @@
+#!/usr/bin/env bats
+# Offline tests of extensions/extension_builder.sh: sources are file:// URLs
+# under $T and the neon checkout is a local git repo with compute/patches.
+
+setup() {
+  ROOT="$(cd "$BATS_TEST_DIRNAME/../.." && pwd)"
+  B="$ROOT/extensions/extension_builder.sh"
+  T="$(mktemp -d "${TMPDIR:-/tmp}/exb.XXXXXX")"
+  export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@example.invalid
+  export GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@example.invalid
+  # upstream tarball with a top-level dir, as GitHub archives have
+  mkdir -p "$T/up/ext-1.0/sql"
+  printf 'default_version = 1.0\n' >"$T/up/ext-1.0/ext.control"
+  printf 'all:\n\t@true\n' >"$T/up/ext-1.0/Makefile"
+  tar -C "$T/up" -czf "$T/ext.tar.gz" ext-1.0
+  SHA="$(sha256sum "$T/ext.tar.gz" | cut -d' ' -f1)"
+  BAD="$(printf 'f%.0s' {1..64})"
+  printf 'select 1;\n' >"$T/extra.sql"
+  XSHA="$(sha256sum "$T/extra.sql" | cut -d' ' -f1)"
+  # neon checkout carrying the upstream patches
+  mkdir -p "$T/neon/compute/patches"
+  printf 'p-a\n' >"$T/neon/compute/patches/a.patch"
+  printf 'p-b\n' >"$T/neon/compute/patches/b.patch"
+  git -c init.defaultBranch=main init -q "$T/neon"
+  git -C "$T/neon" add .
+  git -C "$T/neon" commit -q -m patches
+  # local overrides
+  mkdir -p "$T/ov/a/patches" "$T/ov/a/debian"
+  printf 'p-local\n' >"$T/ov/a/patches/loc.patch"
+  cat >"$T/m.yaml" <<YAML
+extensions:
+  a:
+    version: "1.0"
+    source: {url: "file://$T/ext.tar.gz", sha256: $SHA}
+    extra_sources:
+      - {url: "file://$T/extra.sql", sha256: $XSHA, dest: sql/ext--0.9.sql}
+    type: pgxs
+    pg_majors: [16, 17]
+    control: ext
+    trusted: true
+    make_args: 'OPTFLAGS=""'
+    patches:
+      - compute/patches/b.patch
+      - overrides/a/patches/loc.patch
+      - compute/patches/a.patch
+  b:
+    version: "2.0"
+    source: {url: "file://$T/ext.tar.gz", sha256: $SHA}
+    type: pgxs
+    pg_majors: [17]
+    package: bee
+    control: b
+    trusted: false
+    depends: [a]
+    runtime_depends: [python3]
+    build_depends: [libfoo-dev]
+  only16:
+    version: "1.0"
+    source: {url: "file://$T/ext.tar.gz", sha256: $SHA}
+    type: pgxs
+    pg_majors: [16]
+    control: ext
+    trusted: false
+YAML
+  export EXT_MANIFEST="$T/m.yaml" EXT_OVERRIDES_DIR="$T/ov"
+  W="$T/w"
+  mkdir -p "$W"
+}
+
+teardown() { rm -rf "$T"; }
+
+# build NAME [extra args...]
+build() {
+  local n="$1"
+  shift
+  "$B" --builddir="$W" --repo="$T/neon" --branch=main --name="$n" --pg_major=17 "$@"
+}
+
+@test "dies 2 without --name" {
+  run "$B" --builddir="$W" --pg_major=17 --get_sources=1
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"--name"* ]]
+}
+
+@test "dies 2 without --pg_major" {
+  run "$B" --builddir="$W" --name=a --get_sources=1
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"--pg_major"* ]]
+}
+
+@test "sha mismatch dies with the documented message and leaves no outputs" {
+  sed -i "s/sha256: $SHA/sha256: $BAD/" "$T/m.yaml"
+  run build a --get_sources=1
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"a v17: sha256 mismatch for file://$T/ext.tar.gz: expected $BAD got $SHA"* ]]
+  [ -z "$(ls "$W"/source_tarball 2>/dev/null)" ]
+  [ -z "$(ls "$W"/extensions 2>/dev/null)" ]
+  [ ! -e "$W/src/ext-dl/a-17/ext.tar.gz" ]
+}
+
+@test "a failed re-run removes the previous outputs" {
+  build a --get_sources=1 2>/dev/null
+  [ -f "$W/extensions/a-17.properties" ]
+  sed -i "s/sha256: $SHA/sha256: $BAD/" "$T/m.yaml"
+  run build a --get_sources=1
+  [ "$status" -ne 0 ]
+  [ -z "$(ls "$W"/source_tarball 2>/dev/null)" ]
+  [ -z "$(ls "$W"/extensions 2>/dev/null)" ]
+}
+
+@test "extra_sources sha mismatch dies naming the url" {
+  printf 'tampered\n' >"$T/extra.sql"
+  run build a --get_sources=1
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"a v17: sha256 mismatch for file://$T/extra.sql"* ]]
+  [ -z "$(ls "$W"/extensions 2>/dev/null)" ]
+  [ -z "$(ls "$W"/source_tarball 2>/dev/null)" ]
+}
+
+@test "a 404 dies naming ext, major and url" {
+  rm "$T/ext.tar.gz"
+  run build a --get_sources=1
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"a v17"* && "$output" == *"file://$T/ext.tar.gz"* ]]
+  [ -z "$(ls "$W"/extensions 2>/dev/null)" ]
+}
+
+@test "unsupported major dies naming ext and major" {
+  run build only16 --get_sources=1
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"only16"* && "$output" == *"17"* ]]
+}
+
+@test "unknown extension dies" {
+  run build nosuch --get_sources=1
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"nosuch"* ]]
+}
+
+@test "tarball top directory is the product name and version" {
+  build a --get_sources=1 2>/dev/null
+  tb="$W/source_tarball/neon-postgresql-17-a_1.0.orig.tar.gz"
+  [ -f "$tb" ]
+  run bash -c "tar -tzf '$tb' | cut -d/ -f1 | sort -u"
+  [ "$output" = "neon-postgresql-17-a-1.0" ]
+  run tar -xzOf "$tb" neon-postgresql-17-a-1.0/sql/ext--0.9.sql
+  [ "$output" = "select 1;" ]
+}
+
+@test "tarball is deterministic" {
+  build a --get_sources=1 2>/dev/null
+  h1="$(sha256sum <"$W/source_tarball/neon-postgresql-17-a_1.0.orig.tar.gz")"
+  rm -rf "$W"
+  mkdir -p "$W"
+  build a --get_sources=1 2>/dev/null
+  h2="$(sha256sum <"$W/source_tarball/neon-postgresql-17-a_1.0.orig.tar.gz")"
+  [ "$h1" = "$h2" ]
+}
+
+@test "tarball drops an upstream debian dir" {
+  mkdir -p "$T/up/ext-1.0/debian"
+  echo x >"$T/up/ext-1.0/debian/rules"
+  tar -C "$T/up" -czf "$T/ext.tar.gz" ext-1.0
+  sed -i "s/sha256: $SHA/sha256: $(sha256sum "$T/ext.tar.gz" | cut -d' ' -f1)/" "$T/m.yaml"
+  build a --get_sources=1 2>/dev/null
+  run bash -c "tar -tzf '$W/source_tarball/neon-postgresql-17-a_1.0.orig.tar.gz' | grep -E '/debian(/|\$)'"
+  [ "$status" -ne 0 ]
+}
+
+@test "properties has all 9 keys" {
+  build a --get_sources=1 2>/dev/null
+  p="$W/extensions/a-17.properties"
+  [ -f "$p" ]
+  [ ! -e "$W/neon-postgresql-17-a.properties" ]
+  for k in PRODUCT NAME PG_MAJOR VERSION RELEASE SOURCE_URL SOURCE_SHA256 TARBALL NEON_SHA; do
+    grep -q "^$k=." "$p"
+  done
+  [ "$(wc -l <"$p")" -eq 9 ]
+  grep -qx 'PRODUCT=neon-postgresql-17-a' "$p"
+  grep -qx 'NAME=a' "$p"
+  grep -qx 'VERSION=1.0' "$p"
+  grep -qx 'RELEASE=1' "$p"
+  grep -qx "SOURCE_SHA256=$SHA" "$p"
+  grep -qx 'TARBALL=source_tarball/neon-postgresql-17-a_1.0.orig.tar.gz' "$p"
+  grep -qx "NEON_SHA=$(git -C "$T/neon" rev-parse HEAD)" "$p"
+}
+
+@test "patches are staged and listed in manifest order" {
+  build a --get_sources=1 2>/dev/null
+  d="$W/src/neon-postgresql-17-a-1.0/debian/patches"
+  [ "$(cat "$d/series")" = "$(printf 'b.patch\nloc.patch\na.patch')" ]
+  [ "$(cat "$d/b.patch")" = "p-b" ]
+  [ "$(cat "$d/loc.patch")" = "p-local" ]
+  [ "$(cat "$d/a.patch")" = "p-a" ]
+}
+
+@test "a patch basename used twice is rejected" {
+  cp "$T/neon/compute/patches/a.patch" "$T/ov/a/patches/a.patch"
+  sed -i 's|overrides/a/patches/loc.patch|overrides/a/patches/a.patch|' "$T/m.yaml"
+  run build a --get_sources=1
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"a.patch"* ]]
+}
+
+@test "a missing patch dies naming it" {
+  rm "$T/ov/a/patches/loc.patch"
+  run build a --get_sources=1
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"loc.patch"* ]]
+  [ -z "$(ls "$W"/extensions 2>/dev/null)" ]
+}
+
+@test "unsafe patch path is rejected" {
+  sed -i 's|compute/patches/b.patch|compute/patches/../../x.patch|' "$T/m.yaml"
+  run build a --get_sources=1
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"patch"* ]]
+}
+
+@test "unsafe extra_sources dest is rejected" {
+  sed -i 's|sql/ext--0.9.sql|../ext--0.9.sql|' "$T/m.yaml"
+  run build a --get_sources=1
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"dest"* ]]
+}
+
+@test "unsafe make_args is rejected" {
+  sed -i 's|OPTFLAGS=""|X=1; rm -rf /|' "$T/m.yaml"
+  run build a --get_sources=1
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"make_args"* ]]
+}
+
+# --- rendering (functions sourced; no docker, no dpkg) ---------------------
+
+render() {
+  # shellcheck source=../../extensions/extension_builder.sh
+  source "$B"
+  WORKDIR="$W" PG_MAJOR=17 EXT_NAME="$1"
+  init_names
+  load_entry
+  render_debian "$T/debian"
+}
+
+@test "control: dependencies, description and substvars" {
+  render b
+  run cat "$T/debian/control"
+  [[ "$output" == *"Source: neon-postgresql-17-bee"* ]]
+  [[ "$output" == *"Package: neon-postgresql-17-bee"* ]]
+  [[ "$output" == *"Build-Depends: debhelper-compat (= 13), neon-postgresql-17-dev, libfoo-dev"* ]]
+  [[ "$output" == *'Depends: neon-postgresql-17 (>= ${neon:PgMinor}), neon-postgresql-17-a, python3, ${shlibs:Depends}, ${misc:Depends}'* ]]
+  [[ "$output" == *"Description: b extension for Neon PostgreSQL 17"* ]]
+  [[ "$output" != *"@PG_MAJOR@"* ]]
+}
+
+@test "control without extra dependencies stays well formed" {
+  render a
+  run grep -E '^(Build-Depends|Depends):' "$T/debian/control"
+  [ "${lines[0]}" = "Build-Depends: debhelper-compat (= 13), neon-postgresql-17-dev" ]
+  [ "${lines[1]}" = 'Depends: neon-postgresql-17 (>= ${neon:PgMinor}), ${shlibs:Depends}, ${misc:Depends}' ]
+}
+
+@test "rules: pg_config, make_args, trusted and the install guard" {
+  render a
+  r="$T/debian/rules"
+  grep -q '^export PG_CONFIG *[:]*= */opt/neon/v17/bin/pg_config' "$r"
+  grep -q 'OPTFLAGS=""' "$r"
+  grep -q 'trusted = true' "$r"
+  grep -q 'ext.control' "$r"
+  grep -q 'dh_missing --fail-missing' "$r"
+  grep -q 'dh_makeshlibs --no-scripts' "$r"
+  grep -q 'install guard' "$r"
+  [ "$(grep -c '@[A-Z_]*@' "$r")" -eq 0 ]
+}
+
+@test "rules: no trusted step when the entry is not trusted" {
+  render b
+  run grep -c 'trusted = true' "$T/debian/rules"
+  [ "$output" = 0 ]
+}
+
+@test "debian files: install, lintian override, source format, copyright" {
+  render a
+  [ "$(cat "$T/debian/source/format")" = "3.0 (quilt)" ]
+  [ "$(cat "$T/debian/neon-postgresql-17-a.install")" = "opt/neon/v17" ]
+  grep -qx 'dir-or-file-in-opt' <(grep -v '^#' "$T/debian/neon-postgresql-17-a.lintian-overrides")
+  grep -q 'Upstream-Name: a' "$T/debian/copyright"
+  [ ! -e "$T/debian/control.in" ]
+}
+
+@test "overrides/<name>/debian is copied over the rendered tree last" {
+  printf 'custom\n' >"$T/ov/a/debian/copyright"
+  render a
+  [ "$(cat "$T/debian/copyright")" = "custom" ]
+  grep -q 'Package: neon-postgresql-17-a' "$T/debian/control"
+}
+
+@test "pg_minor_of keeps epoch and major.minor only" {
+  # shellcheck source=../../extensions/extension_builder.sh
+  source "$B"
+  [ "$(pg_minor_of '1:17.5+neon8475-1.trixie')" = "1:17.5" ]
+  [ "$(pg_minor_of '1:14.18+neon8475-1.trixie')" = "1:14.18" ]
+  [ "$(pg_minor_of '17.5-1')" = "17.5" ]
+  run pg_minor_of 'garbage'
+  [ "$status" -ne 0 ]
+}
+
+# --- install guard (debian/install-guard) ---------------------------------
+
+guard_setup() {
+  G="$ROOT/extensions/templates/pgxs/debian/install-guard"
+  export GUARD_LIVE_ROOT="$T/live" GUARD_SRC_ROOT="$T/pkg"
+  mkdir -p "$T/live/v17/bin" "$T/live/v17/lib/postgresql" "$T/pkg/debian"
+  : >"$T/live/v17/bin/pg_config"
+  : >"$T/live/v17/lib/postgresql/plpgsql.so"
+  DEST="$T/pkg/debian/tmp/opt/neon/v17"
+}
+
+# fake_install FILE... -> creates FILE under DEST like a well-behaved make install
+fake_install() {
+  local f
+  for f in "$@"; do
+    mkdir -p "$DEST/$(dirname "$f")"
+    : >"$DEST/$f"
+  done
+}
+
+@test "guard: a clean install passes" {
+  guard_setup
+  sh "$G" before 17
+  fake_install lib/postgresql/vector.so share/postgresql/extension/vector.control
+  run sh "$G" after 17
+  [ "$status" -eq 0 ]
+}
+
+@test "guard: an install that ignored DESTDIR and hit the live tree fails naming the file" {
+  guard_setup
+  sh "$G" before 17
+  : >"$T/live/v17/lib/postgresql/vector.so"
+  fake_install share/postgresql/extension/vector.control
+  run sh "$G" after 17
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"install guard"* && "$output" == *"lib/postgresql/vector.so"* ]]
+}
+
+@test "guard: a write to DESTDIR/../escape fails naming the file" {
+  guard_setup
+  sh "$G" before 17
+  fake_install lib/postgresql/vector.so
+  : >"$T/pkg/debian/escape"
+  run sh "$G" after 17
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"install guard"* && "$output" == *"escape"* ]]
+}
+
+@test "guard: files in debian/tmp outside opt/neon/vNN fail" {
+  guard_setup
+  sh "$G" before 17
+  fake_install lib/postgresql/vector.so
+  mkdir -p "$T/pkg/debian/tmp/usr/share/doc"
+  : >"$T/pkg/debian/tmp/usr/share/doc/stray"
+  run sh "$G" after 17
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"install guard"* && "$output" == *"usr/share/doc/stray"* ]]
+}
+
+@test "guard: another major under opt/neon fails" {
+  guard_setup
+  sh "$G" before 17
+  fake_install lib/postgresql/vector.so
+  mkdir -p "$T/pkg/debian/tmp/opt/neon/v16"
+  : >"$T/pkg/debian/tmp/opt/neon/v16/x"
+  run sh "$G" after 17
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"opt/neon/v16"* ]]
+}
+
+@test "guard: an empty install fails" {
+  guard_setup
+  sh "$G" before 17
+  run sh "$G" after 17
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"install guard"* && "$output" == *"nothing was installed"* ]]
+}
+
+@test "guard: a file neon-postgresql-NN already ships fails naming it" {
+  guard_setup
+  sh "$G" before 17
+  fake_install lib/postgresql/vector.so lib/postgresql/plpgsql.so
+  run sh "$G" after 17
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"install guard"* && "$output" == *"lib/postgresql/plpgsql.so"* ]]
+  [[ "$output" != *"vector.so"* ]]
+}
+
+@test "guard: after without before fails" {
+  guard_setup
+  fake_install lib/postgresql/vector.so
+  run sh "$G" after 17
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"install guard"* ]]
+}

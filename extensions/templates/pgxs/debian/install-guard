@@ -1,0 +1,71 @@
+#!/bin/sh
+# Usage: install-guard before|after MAJOR
+# Run around `make install DESTDIR=debian/tmp` of an extension. `before` records
+# the live /opt/neon/vMAJOR files and the top of debian/; `after` fails (naming
+# the offending files) if the install:
+#   - wrote into the live tree instead of debian/tmp (it ignored DESTDIR),
+#   - wrote into debian/ outside debian/tmp (e.g. $(DESTDIR)/../x),
+#   - put anything in debian/tmp outside opt/neon/vMAJOR,
+#   - installed nothing under opt/neon/vMAJOR,
+#   - installed a file that neon-postgresql-MAJOR (or -dev) already ships.
+# GUARD_LIVE_ROOT (default /opt/neon) and GUARD_SRC_ROOT (default .) exist for tests.
+set -eu
+mode="${1:?usage: install-guard before|after MAJOR}"
+nn="${2:?usage: install-guard before|after MAJOR}"
+live="${GUARD_LIVE_ROOT:-/opt/neon}/v$nn"
+top="${GUARD_SRC_ROOT:-.}"
+tmp="$top/debian/tmp"
+dest="$tmp/opt/neon/v$nn"
+state="$top/debian/.install-guard"
+LC_ALL=C
+export LC_ALL
+
+# fail HEADLINE FILES
+fail() {
+  printf 'install guard: %s\n' "$1" >&2
+  if [ -n "$2" ]; then printf '%s\n' "$2" | sed 's/^/install guard:   /' >&2; fi
+  exit 1
+}
+
+live_files() {
+  if [ -d "$live" ]; then
+    find "$live" \( -type f -o -type l \) | sed "s|^$live/||" | sort
+  fi
+}
+
+debian_entries() {
+  find "$top/debian" -mindepth 1 \( -path "$tmp" -o -path "$state" \) -prune -o -print | sort
+}
+
+case "$mode" in
+  before)
+    rm -rf "$state"
+    mkdir -p "$state"
+    live_files >"$state/live.before"
+    debian_entries >"$state/debian.before"
+    ;;
+  after)
+    [ -f "$state/live.before" ] || fail "no snapshot; 'before' did not run" ""
+    live_files >"$state/live.after"
+    new="$(comm -13 "$state/live.before" "$state/live.after")"
+    [ -z "$new" ] || fail "the install wrote into the live $live instead of debian/tmp (DESTDIR ignored):" "$new"
+    debian_entries >"$state/debian.after"
+    new="$(comm -13 "$state/debian.before" "$state/debian.after")"
+    [ -z "$new" ] || fail "the install wrote into debian/ outside debian/tmp:" "$new"
+    if [ -e "$tmp" ]; then
+      new="$(find "$tmp" -mindepth 1 -not -path "$tmp/opt" -not -path "$tmp/opt/neon" \
+        -not -path "$dest" -not -path "$dest/*" | sed "s|^$tmp/||" | sort)"
+      [ -z "$new" ] || fail "the install put files in debian/tmp outside opt/neon/v$nn:" "$new"
+    fi
+    if [ ! -d "$dest" ] || [ -z "$(find "$dest" \( -type f -o -type l \) -print -quit)" ]; then
+      fail "nothing was installed under debian/tmp/opt/neon/v$nn" ""
+    fi
+    find "$dest" \( -type f -o -type l \) | sed "s|^$dest/||" | sort >"$state/dest.files"
+    new="$(comm -12 "$state/live.before" "$state/dest.files")"
+    [ -z "$new" ] || fail "these files are already shipped by neon-postgresql-$nn (or its -dev package):" "$new"
+    ;;
+  *)
+    printf 'usage: install-guard before|after MAJOR\n' >&2
+    exit 2
+    ;;
+esac

@@ -1,0 +1,361 @@
+#!/usr/bin/env bash
+# Builds the source and binary package of one third-party Postgres extension
+# for one major (neon-postgresql-NN-<pkg>), driven by common/extensions.yaml.
+# Runs inside the builder image (Percona flag order, see postgres_builder.sh);
+# the three-container flow is driven by build-all.sh three_container_build.
+#
+#   extension_builder.sh --builddir=/build --name=EXT --pg_major=NN \
+#     [--repo=URL --branch=REF --ref_sha=SHA] \
+#     --install_deps=0|1 --get_sources=0|1 --build_src_deb=0|1 --build_deb=0|1
+#
+# Environment (defaults suit the container; tests override them):
+#   EXT_MANIFEST       manifest, default <repo>/common/extensions.yaml
+#   EXT_OVERRIDES_DIR  default <repo>/extensions/overrides; holds
+#                      <name>/patches/* and <name>/debian/*
+# Sourcing this file defines the functions only (used by the unit tests).
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+ROOT="$(dirname "$SCRIPT_DIR")"
+# shellcheck source=common/versions.sh
+source "$ROOT/common/versions.sh"
+# shellcheck source=common/common-functions.sh
+source "$ROOT/common/common-functions.sh"
+# shellcheck source=extensions/lib/manifest.sh
+source "$SCRIPT_DIR/lib/manifest.sh"
+
+: "${EXT_MANIFEST:=$ROOT/common/extensions.yaml}"
+: "${EXT_OVERRIDES_DIR:=$SCRIPT_DIR/overrides}"
+TEMPLATE_DIR="$SCRIPT_DIR/templates/pgxs/debian"
+# Fixed mtime for every tarball member, so the orig tarball is reproducible.
+TARBALL_MTIME=946684800
+
+# Names that depend on the extension; set by init_names and load_entry.
+init_names() {
+  PROPS="$WORKDIR/extensions/$EXT_NAME-$PG_MAJOR.properties"
+  SRCROOT="$WORKDIR/src"
+}
+
+# Root in the container works on trees owned by the host uid.
+trust_all_git_dirs() { git config --global --add safe.directory '*'; }
+
+newest_dsc() {
+  local dsc
+  # shellcheck disable=SC2012  # names are controlled; newest by mtime
+  dsc="$(ls -t "$WORKDIR/source_deb/${PRODUCT}"_*.dsc 2>/dev/null | head -n1 || true)"
+  [[ -n "$dsc" ]] || die "no $PRODUCT source package in $WORKDIR/source_deb; run --build_src_deb first"
+  printf '%s\n' "$dsc"
+}
+
+dsc_version() { sed -n 's/^Version: //p' "$1" | head -n1; }
+
+# pg_minor_of VERSION -> epoch:major.minor of a neon-postgresql version, e.g.
+# 1:17.5+neon8475-1.trixie -> 1:17.5
+pg_minor_of() {
+  local v="$1"
+  if [[ ! "$v" =~ ^([0-9]+:)?([0-9]+\.[0-9]+) ]]; then
+    log_error "cannot derive the PostgreSQL minor from version '$v'"
+    return 1
+  fi
+  printf '%s%s\n' "${BASH_REMATCH[1]}" "${BASH_REMATCH[2]}"
+}
+
+# ext_die MSG -> dies with the "<name> v<NN>: " prefix
+ext_die() { die "$EXT_NAME v$PG_MAJOR: $*"; }
+
+# --- manifest entry ---------------------------------------------------
+
+# entry_field JQ_FILTER -> the filter applied to the merged entry (raw output)
+entry_field() { jq -r "$1" <<<"$ENTRY"; }
+
+# load_entry -> sets ENTRY (merged manifest entry for this major), PKG, PRODUCT,
+# VERSION, RELEASE, CONTROL, TRUSTED, MAKE_ARGS. Needs init_names. The manifest
+# is trusted but its values end up in debian/rules and file paths, so the ones
+# that matter are checked again here.
+load_entry() {
+  local rc=0 err p d n dest
+  err="$(mktemp)"
+  ENTRY="$(ext_entry_json "$EXT_MANIFEST" "$EXT_NAME" "$PG_MAJOR" 2>"$err")" || rc=$?
+  case "$rc" in
+    0) ;;
+    1) rm -f "$err"; ext_die "this extension does not support PostgreSQL $PG_MAJOR (pg_majors in $EXT_MANIFEST)" ;;
+    3) rm -f "$err"; die "unknown extension '$EXT_NAME' in $EXT_MANIFEST" ;;
+    *) err="$(cat "$err")"; die "cannot read $EXT_MANIFEST: $err" ;;
+  esac
+  rm -f "$err"
+  PKG="$(ext_pkg_name "$EXT_MANIFEST" "$EXT_NAME")"
+  PRODUCT="neon-postgresql-$PG_MAJOR-$PKG"
+  VERSION="$(entry_field '.version')"
+  RELEASE="$(entry_field '.release // empty')"
+  RELEASE="${RELEASE:-$DEB_RELEASE_EXT}"
+  CONTROL="$(entry_field '.control // empty')"
+  TRUSTED="$(entry_field '.trusted // false')"
+  MAKE_ARGS="$(entry_field '.make_args // ""')"
+
+  [[ "$(entry_field '.type')" == pgxs ]] || ext_die "unsupported type '$(entry_field '.type')' (only pgxs)"
+  [[ "$VERSION" =~ ^[0-9][A-Za-z0-9.+~]*$ ]] || ext_die "invalid version '$VERSION'"
+  [[ "$RELEASE" =~ ^[0-9]+$ ]] || ext_die "invalid release '$RELEASE'"
+  [[ -z "$CONTROL" || "$CONTROL" =~ ^[A-Za-z0-9_-]+$ ]] || ext_die "invalid control name '$CONTROL'"
+  if [[ "$TRUSTED" == true && -z "$CONTROL" ]]; then ext_die "trusted needs a control name"; fi
+  # make_args lands verbatim in a make recipe: no shell or make metacharacters.
+  local re='^[-A-Za-z0-9_ =.,:/+%'\''"]*$'
+  [[ "$MAKE_ARGS" =~ $re ]] || ext_die "make_args contains characters that are not allowed: $MAKE_ARGS"
+  while IFS= read -r d; do
+    [[ "$d" =~ ^[a-z0-9][a-z0-9+.-]*$ ]] || ext_die "invalid Debian package name '$d' in build_depends/runtime_depends"
+  done < <(entry_field '(.build_depends // [])[], (.runtime_depends // [])[]')
+  while IFS= read -r p; do
+    [[ "$p" =~ ^compute/patches/[^/]+\.patch$ || "$p" =~ ^overrides/$EXT_NAME/patches/[^/]+\.patch$ ]] ||
+      ext_die "patch '$p' must be compute/patches/*.patch or overrides/$EXT_NAME/patches/*.patch"
+  done < <(entry_field '(.patches // [])[]')
+  while IFS= read -r dest; do
+    [[ -n "$dest" && "$dest" != /* && ! "$dest" =~ (^|/)\.\.(/|$) ]] ||
+      ext_die "extra_sources dest '$dest' must be a relative path without .."
+  done < <(entry_field '(.extra_sources // [])[].dest')
+  for n in $(entry_field '(.depends // [])[]'); do
+    ext_pkg_name "$EXT_MANIFEST" "$n" >/dev/null || ext_die "unknown dependency '$n'"
+  done
+}
+
+# --- install_deps -----------------------------------------------------
+
+install_deps() {
+  if [[ -f "$WORKDIR/repo/Packages" ]]; then
+    enable_local_repo "$WORKDIR/repo"
+  fi
+  apt-get update -q
+  if ((SOURCE)); then
+    # curl and yq are part of the builder image
+    apt-get install -y -q --no-install-recommends git jq
+    return 0
+  fi
+  local dsc tmp
+  dsc="$(newest_dsc)"
+  tmp="$(mktemp -d)"
+  log_info "installing build dependencies of $dsc"
+  dpkg-source -x "$dsc" "$tmp/src" >/dev/null
+  # mk-build-deps writes its helper package into the current directory.
+  (cd "$tmp" && install_build_deps "$tmp/src")
+  rm -rf "$tmp"
+}
+
+# --- get_sources ------------------------------------------------------
+
+# fetch_verified URL SHA256 FILE -> downloads and verifies; removes FILE and dies on any failure
+fetch_verified() {
+  local url="$1" want="$2" out="$3" got
+  log_info "$EXT_NAME v$PG_MAJOR: fetching $url"
+  if ! curl -fsSL --retry 3 --proto '=https,file' --proto-redir '=https' -o "$out" "$url"; then
+    rm -f "$out"
+    ext_die "download failed for $url"
+  fi
+  got="$(sha256sum "$out" | cut -d' ' -f1)"
+  if [[ "$got" != "$want" ]]; then
+    rm -f "$out"
+    ext_die "sha256 mismatch for $url: expected $want got $got"
+  fi
+}
+
+# stage_patches STAGE -> copies the entry's patches into STAGE/debian/patches with a series
+stage_patches() {
+  local stage="$1" p src base
+  local -A seen=()
+  mkdir -p "$stage/debian/patches"
+  : >"$stage/debian/patches/series"
+  while IFS= read -r p; do
+    case "$p" in
+      compute/patches/*) src="$NEON_SRC/$p" ;;
+      *) src="$EXT_OVERRIDES_DIR/${p#overrides/}" ;;
+    esac
+    [[ -f "$src" ]] || ext_die "patch $p not found ($src)"
+    base="${p##*/}"
+    [[ -z "${seen[$base]:-}" ]] || ext_die "two patches are named $base"
+    seen[$base]=1
+    cp "$src" "$stage/debian/patches/$base"
+    printf '%s\n' "$base" >>"$stage/debian/patches/series"
+  done < <(entry_field '(.patches // [])[]')
+}
+
+get_sources() {
+  local stage dl url sha file tarball n i dest
+  stage="$SRCROOT/$PRODUCT-$VERSION"
+  tarball="$WORKDIR/source_tarball/${PRODUCT}_${VERSION}.orig.tar.gz"
+  # A failed run must leave nothing that a resume would treat as done.
+  rm -f "$PROPS" "$PROPS".part*
+  if [[ -d "$WORKDIR/source_tarball" ]]; then
+    find "$WORKDIR/source_tarball" -maxdepth 1 -name "${PRODUCT}_*.orig.tar.gz*" -delete
+  fi
+
+  dl="$SRCROOT/ext-dl/$EXT_NAME-$PG_MAJOR"
+  rm -rf "$dl" "$stage"
+  mkdir -p "$dl" "$stage" "$WORKDIR/source_tarball" "$WORKDIR/extensions"
+
+  url="$(entry_field '.source.url')"
+  sha="$(entry_field '.source.sha256')"
+  file="$dl/$(basename "${url%%\?*}")"
+  fetch_verified "$url" "$sha" "$file"
+  tar -xf "$file" -C "$stage" --strip-components=1 ||
+    ext_die "cannot extract $url"
+  [[ -n "$(ls -A "$stage")" ]] || ext_die "$url is empty"
+  SOURCE_URL="$url" SOURCE_SHA256="$sha"
+
+  n="$(entry_field '(.extra_sources // []) | length')"
+  for ((i = 0; i < n; i++)); do
+    url="$(entry_field ".extra_sources[$i].url")"
+    sha="$(entry_field ".extra_sources[$i].sha256")"
+    dest="$(entry_field ".extra_sources[$i].dest")"
+    file="$dl/extra-$i"
+    fetch_verified "$url" "$sha" "$file"
+    mkdir -p "$stage/$(dirname "$dest")"
+    mv -f "$file" "$stage/$dest"
+  done
+
+  checkout_neon "$SRCROOT" "$REPO" "$BRANCH" "$REF_SHA"
+  # Our debian/ replaces any upstream one; the patches live in it and stay out of the tarball.
+  rm -rf "$stage/debian"
+  stage_patches "$stage"
+
+  tar --sort=name --owner=0 --group=0 --numeric-owner --mtime="@$TARBALL_MTIME" \
+    --anchored --exclude="$PRODUCT-$VERSION/debian" \
+    -C "$SRCROOT" -cf - "$PRODUCT-$VERSION" | gzip -9n >"$tarball.part"
+  mv -f "$tarball.part" "$tarball"
+  rm -rf "$dl"
+
+  # Properties last, through a temp name: a failure above leaves no marker.
+  prop_set "$PROPS.part" PRODUCT "$PRODUCT"
+  prop_set "$PROPS.part" NAME "$EXT_NAME"
+  prop_set "$PROPS.part" PG_MAJOR "$PG_MAJOR"
+  prop_set "$PROPS.part" VERSION "$VERSION"
+  prop_set "$PROPS.part" RELEASE "$RELEASE"
+  prop_set "$PROPS.part" SOURCE_URL "$SOURCE_URL"
+  prop_set "$PROPS.part" SOURCE_SHA256 "$SOURCE_SHA256"
+  prop_set "$PROPS.part" TARBALL "source_tarball/$(basename "$tarball")"
+  prop_set "$PROPS.part" NEON_SHA "$NEON_SHA"
+  mv -f "$PROPS.part" "$PROPS"
+  log_info "$PRODUCT $VERSION-$RELEASE: $tarball"
+}
+
+# --- debian/ ----------------------------------------------------------
+
+# trusted_step -> the recipe line (without leading tab) that marks the control file trusted
+trusted_step() {
+  if [[ "$TRUSTED" != true ]]; then
+    printf ':\n'
+    return 0
+  fi
+  # shellcheck disable=SC2016  # make and sh expand these, not us
+  printf 'f=$(TMPDIR_PKG)/opt/neon/v%s/share/postgresql/extension/%s.control; test -f "$$f" || { echo "missing $$f" >&2; exit 1; }; grep -qx "trusted = true" "$$f" || printf '\''\\ntrusted = true\\n'\'' >>"$$f"\n' \
+    "$PG_MAJOR" "$CONTROL"
+}
+
+# render_debian DEST -> the debian/ tree for this entry merged into DEST
+render_debian() {
+  local dest="$1" tmp build_deps="" ext_deps="" runtime_deps="" d
+  while IFS= read -r d; do
+    [[ -z "$d" ]] || build_deps+=", $d"
+  done < <(entry_field '(.build_depends // [])[]')
+  while IFS= read -r d; do
+    [[ -z "$d" ]] || ext_deps+="neon-postgresql-$PG_MAJOR-$(ext_pkg_name "$EXT_MANIFEST" "$d"), "
+  done < <(entry_field '(.depends // [])[]')
+  while IFS= read -r d; do
+    [[ -z "$d" ]] || runtime_deps+="$d, "
+  done < <(entry_field '(.runtime_depends // [])[]')
+
+  tmp="$(mktemp -d)"
+  render_template "$TEMPLATE_DIR" "$tmp" "PRODUCT=$PRODUCT" "PG_MAJOR=$PG_MAJOR" \
+    "NAME=$EXT_NAME" "VERSION=$VERSION" "MAINTAINER=$MAINTAINER" \
+    "SOURCE_URL=$(entry_field '.source.url')" "BUILD_DEPS=$build_deps" \
+    "EXT_DEPS=$ext_deps" "RUNTIME_DEPS=$runtime_deps" "MAKE_ARGS=$MAKE_ARGS" \
+    "TRUSTED_STEP=$(trusted_step)"
+  mv "$tmp/control.in" "$tmp/control"
+  mv "$tmp/copyright.in" "$tmp/copyright"
+  mv "$tmp/lintian-overrides.in" "$tmp/$PRODUCT.lintian-overrides"
+  printf 'opt/neon/v%s\n' "$PG_MAJOR" >"$tmp/$PRODUCT.install"
+  if [[ -d "$EXT_OVERRIDES_DIR/$EXT_NAME/debian" ]]; then
+    cp -a "$EXT_OVERRIDES_DIR/$EXT_NAME/debian/." "$tmp/"
+  fi
+  mkdir -p "$dest"
+  cp -a "$tmp/." "$dest/"
+  rm -rf "$tmp"
+}
+
+# Sets DEBFULLNAME/DEBEMAIL from MAINTAINER ("Name <email>").
+export_maintainer() {
+  DEBFULLNAME="${MAINTAINER%% <*}"
+  DEBEMAIL="${MAINTAINER##*<}"
+  DEBEMAIL="${DEBEMAIL%>}"
+  export DEBFULLNAME DEBEMAIL
+}
+
+build_src_deb() {
+  local neon_sha tarball stage f
+  [[ -f "$PROPS" ]] || die "missing $PROPS; run --get_sources first"
+  neon_sha="$(prop_get "$PROPS" NEON_SHA)"
+  tarball="$WORKDIR/$(prop_get "$PROPS" TARBALL)"
+  stage="$SRCROOT/$PRODUCT-$VERSION"
+  [[ -d "$stage/debian/patches" ]] || die "missing $stage; run --get_sources first"
+
+  rm -f "$stage/debian/changelog"
+  render_debian "$stage/debian"
+  cp -f "$tarball" "$SRCROOT/"
+  rm -f "$SRCROOT/${PRODUCT}_${VERSION}-"*
+  export_maintainer
+  (
+    cd "$stage"
+    dch --create --package "$PRODUCT" --newversion "$VERSION-$RELEASE" \
+      --distribution unstable "$EXT_NAME $VERSION for Neon PostgreSQL $PG_MAJOR (neon $neon_sha)."
+    dpkg-buildpackage -S -us -uc -d
+  )
+  mkdir -p "$WORKDIR/source_deb"
+  cp -f "$tarball" "$WORKDIR/source_deb/"
+  for f in "$SRCROOT/${PRODUCT}_${VERSION}-$RELEASE"{.dsc,.debian.tar.*,_source.*}; do
+    if [[ -e "$f" ]]; then mv -f "$f" "$WORKDIR/source_deb/"; fi
+  done
+  log_info "source package: $WORKDIR/source_deb/${PRODUCT}_${VERSION}-$RELEASE.dsc"
+}
+
+build_deb() {
+  local dsc full upstream release bdir src devver
+  get_system
+  dsc="$(newest_dsc)"
+  full="$(dsc_version "$dsc")"
+  upstream="${full%-*}" release="${full##*-}"
+  # The server minimum for Depends comes from the -dev package this build uses.
+  devver="$(dpkg-query -W -f='${Version}' "neon-postgresql-$PG_MAJOR-dev")" ||
+    die "neon-postgresql-$PG_MAJOR-dev is not installed in this build container"
+  NEON_PG_MINOR="$(pg_minor_of "$devver")"
+  export NEON_PG_MINOR
+  bdir="$SRCROOT/deb-$PRODUCT"
+  src="$bdir/$PRODUCT-$upstream"
+  rm -rf "$bdir"
+  mkdir -p "$bdir"
+  dpkg-source -x "$dsc" "$src"
+  export_maintainer
+  (
+    cd "$src"
+    dch -D "$OS_NAME" --force-distribution \
+      -v "$(deb_version "$upstream" "$release" "$OS_NAME")" "Build for $OS_NAME."
+    dpkg-buildpackage -b -us -uc -jauto
+  )
+  mkdir -p "$WORKDIR/deb"
+  mv -f "$bdir"/*.deb "$WORKDIR/deb/"
+  refresh_local_repo "$WORKDIR/deb" "$WORKDIR/repo"
+  log_info "binary packages in $WORKDIR/deb"
+}
+
+main() {
+  parse_builder_args "$@"
+  [[ -n "$EXT_NAME" ]] || die "--name is required" 2
+  [[ -n "$PG_MAJOR" ]] || die "--pg_major is required" 2
+  init_names
+  trust_all_git_dirs
+  load_entry
+  if ((INSTALL)); then install_deps; fi
+  if ((SOURCE)); then get_sources; fi
+  if ((SDEB)); then build_src_deb; fi
+  if ((DEB)); then build_deb; fi
+}
+
+if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then
+  set -euo pipefail
+  shopt -s inherit_errexit
+  main "$@"
+fi
