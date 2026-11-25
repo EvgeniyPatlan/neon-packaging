@@ -215,7 +215,7 @@ init_pg_submodule() {
   git -C "$src" config "submodule.$path.url" "$url"
   if ! git -C "$src" submodule update -q --init -- "$path" >&2 2>&1; then
     log_info "submodule update failed; fetching $sha explicitly from $url"
-    if ! { git -C "$src/$path" fetch -q origin "$sha" &&
+    if ! { git -C "$src/$path" fetch -q "$url" "$sha" &&
       git -C "$src/$path" checkout -q --detach "$sha"; } >&2 2>&1; then
       die "submodule $path: commit $sha not found at $url" 1
     fi

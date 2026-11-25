@@ -81,3 +81,21 @@ teardown() { rm -rf "$T"; }
   run check_rust_version "$T/n" 1.88.0
   [ "$status" -eq 3 ]
 }
+
+@test "init_pg_submodule fallback fetches an unreachable gitlink sha from the override url" {
+  git clone -q "$PG_ORIGIN" "$T/pgw"
+  git -C "$T/pgw" checkout -q -b side
+  echo side >"$T/pgw/s"
+  git -C "$T/pgw" add s
+  git -C "$T/pgw" commit -q -m side
+  side="$(git -C "$T/pgw" rev-parse HEAD)"
+  git -C "$T/pgw" push -q origin side
+  git -C "$PG_ORIGIN" branch -q -D side
+  git -C "$PG_ORIGIN" config uploadpack.allowAnySHA1InWant true
+  git -C "$NEON_ORIGIN" update-index --cacheinfo "160000,$side,vendor/postgres-v17"
+  git -C "$NEON_ORIGIN" commit -q -m "bump pg to side"
+  checkout_neon "$T/src" "$NEON_ORIGIN" main 2>/dev/null
+  sha="$(init_pg_submodule "$NEON_SRC" 17 "file://$PG_ORIGIN" 2>/dev/null)"
+  [ "$sha" = "$side" ]
+  [ "$(git -C "$NEON_SRC/vendor/postgres-v17" rev-parse HEAD)" = "$side" ]
+}
