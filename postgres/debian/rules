@@ -1,0 +1,77 @@
+#!/usr/bin/make -f
+# Neon PostgreSQL @PG_MAJOR@, installed under /opt/neon/v@PG_MAJOR@.
+
+PREFIX := /opt/neon/v@PG_MAJOR@
+TMPDIR_PKG := $(CURDIR)/debian/tmp
+MAIN_PKG := $(CURDIR)/debian/neon-postgresql-@PG_MAJOR@
+EXTDIR := $(TMPDIR_PKG)$(PREFIX)/share/postgresql/extension
+
+# Contrib extensions Neon's compute marks trusted (compute-node.Dockerfile).
+TRUSTED := autoinc dblink postgres_fdw bloom earthdistance insert_username \
+	intagg moddatetime pg_stat_statements pgrowlocks pgstattuple refint xml2
+
+NUMJOBS := $(patsubst parallel=%,%,$(filter parallel=%,$(DEB_BUILD_OPTIONS)))
+JOBS := $(if $(NUMJOBS),-j$(NUMJOBS))
+# PostgreSQL generates headers (errcodes.h, ...) only from a top-level make
+# (MAKELEVEL=0); under debian/rules we are one level down. Upstream compute
+# passes MAKELEVEL=0 for the same reason.
+PGMAKE := $(MAKE) MAKELEVEL=0
+
+%:
+	dh $@
+
+# PostgreSQL ships a generated configure and pins autoconf 2.69; trixie has
+# 2.72, so regenerating would fail. Use upstream's configure as-is.
+override_dh_autoreconf:
+
+# The top-level Makefile refuses every target until configure has run.
+override_dh_auto_clean:
+	if [ -f GNUmakefile ]; then $(PGMAKE) distclean; fi
+
+# The configure line is kept exactly as Neon builds it; dpkg-buildflags from
+# the environment are dropped so they do not leak into pg_config output.
+override_dh_auto_configure:
+	env -u CFLAGS -u CPPFLAGS -u CXXFLAGS -u LDFLAGS \
+	./configure --prefix=$(PREFIX) --enable-debug --with-openssl \
+		--with-uuid=ossp --with-icu --with-libxml --with-libxslt --with-lz4 \
+		--with-libseccomp @ZSTD_FLAG@ \
+		CFLAGS='-O2 -g3 -fsigned-char' \
+		--with-extra-version=" (@PG_SHA@)"
+
+override_dh_auto_build:
+	$(PGMAKE) $(JOBS)
+	$(PGMAKE) $(JOBS) -C contrib
+
+override_dh_auto_install:
+	$(PGMAKE) install DESTDIR=$(TMPDIR_PKG)
+	$(PGMAKE) -C contrib install DESTDIR=$(TMPDIR_PKG)
+	set -e; for ext in $(TRUSTED); do \
+		f="$(EXTDIR)/$$ext.control"; \
+		test -f "$$f" || { echo "missing $$f" >&2; exit 1; }; \
+		grep -qx 'trusted = true' "$$f" || echo 'trusted = true' >>"$$f"; \
+	done
+
+# Dev files go to -dev only; drop them from the main package after dh_install.
+override_dh_install:
+	dh_install
+	rm -rf $(MAIN_PKG)$(PREFIX)/bin/pg_config \
+		$(MAIN_PKG)$(PREFIX)/lib/pgxs \
+		$(MAIN_PKG)$(PREFIX)/lib/postgresql/pgxs \
+		$(MAIN_PKG)$(PREFIX)/lib/pkgconfig \
+		$(MAIN_PKG)$(PREFIX)/include
+	rm -f $(MAIN_PKG)$(PREFIX)/lib/*.a $(MAIN_PKG)$(PREFIX)/lib/*.so
+
+# The libraries live outside the ld.so search path: no ldconfig trigger.
+override_dh_makeshlibs:
+	dh_makeshlibs --no-scripts
+
+# Every file in debian/tmp must land in a package.
+override_dh_missing:
+	dh_missing --fail-missing
+
+# Regression tests are not run at package build time (they need a running
+# cluster and take long); the verification levels cover the packages.
+override_dh_auto_test:
+
+# dwz chokes on / gains little from the large -g3 debug info.
+override_dh_dwz:

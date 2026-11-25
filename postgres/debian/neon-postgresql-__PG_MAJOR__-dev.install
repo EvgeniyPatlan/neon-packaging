@@ -1,0 +1,6 @@
+opt/neon/v@PG_MAJOR@/bin/pg_config
+opt/neon/v@PG_MAJOR@/include
+opt/neon/v@PG_MAJOR@/lib/*.a
+opt/neon/v@PG_MAJOR@/lib/*.so
+opt/neon/v@PG_MAJOR@/lib/pkgconfig
+opt/neon/v@PG_MAJOR@/lib/postgresql/pgxs

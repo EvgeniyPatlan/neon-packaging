@@ -29,7 +29,7 @@ USAGE
 stage_files() {
   case "$1" in
     builder-image) echo docker/builder/Dockerfile ;;
-    postgres) echo postgres ;;
+    postgres) echo postgres build-all.sh common/common-functions.sh common/run-in-docker.sh ;;
     neon) echo neon ;;
     images) echo docker/storage docker/compute ;;
     test-l1) echo tests/level1-packages.sh tests/level1.d ;;
@@ -146,8 +146,78 @@ stage_builder_image() {
   fi
 }
 
+# --- postgres ---------------------------------------------------------
+# Per major: (1) networked container fetches sources and builds the source
+# package; (2) a kept container installs its Build-Depends and is committed
+# as a deps image (reused while control + builder image are unchanged);
+# (3) the binary build runs from that image with --network=none.
+
+# pg_cmd NN FLAG... -> sets PG_CMD to the in-container builder invocation
+pg_cmd() {
+  local nn="$1"
+  shift
+  PG_CMD=(env "PG_SUBMODULE_URL=$PG_SUBMODULE_URL" "DEB_RELEASE_PG=$DEB_RELEASE_PG"
+    "MAINTAINER=$MAINTAINER" "RUST_VERSION=$RUST_VERSION"
+    /packaging/postgres/postgres_builder.sh --builddir=/build "--repo=$REPO"
+    "--branch=$BRANCH" "--pg_major=$nn" "$@")
+}
+
+# pg_deps_tag NN BUILDER_IMAGE -> echoes neon-deps:pg-NN-<hash>
+pg_deps_tag() {
+  local nn="$1" builder="$2" tmp hash
+  tmp="$(mktemp -d)"
+  render_template "$ROOT/postgres/debian" "$tmp" "PG_MAJOR=$nn" "MAINTAINER=$MAINTAINER"
+  hash="$(inputs_hash "$tmp/control" "$builder")"
+  rm -rf "$tmp"
+  printf 'neon-deps:pg-%s-%s\n' "$nn" "${hash:0:12}"
+}
+
+# pg_ensure_deps_image NN BUILDER_IMAGE TAG
+pg_ensure_deps_image() {
+  local nn="$1" builder="$2" tag="$3" name="pgdeps-$1"
+  if docker image inspect "$tag" >/dev/null 2>&1; then
+    log_info "postgres $nn: reusing deps image $tag"
+    return 0
+  fi
+  docker rm -f "$name" >/dev/null 2>&1 || true
+  (
+    trap 'docker rm -f "$name" >/dev/null 2>&1 || true' EXIT
+    pg_cmd "$nn" --install_deps=1
+    "$ROOT/common/run-in-docker.sh" --keep --name="$name" "$builder" "$BUILDDIR" -- "${PG_CMD[@]}"
+    docker commit "$name" "$tag" >/dev/null
+    log_info "postgres $nn: committed deps image $tag"
+  )
+}
+
+pg_build_major() {
+  local nn="$1" builder="$2" tag version debs=() f
+  log_info "postgres $nn: sources and source package"
+  pg_cmd "$nn" --install_deps=1 --get_sources=1 --build_src_deb=1
+  "$ROOT/common/run-in-docker.sh" "$builder" "$BUILDDIR" -- "${PG_CMD[@]}"
+  tag="$(pg_deps_tag "$nn" "$builder")"
+  pg_ensure_deps_image "$nn" "$builder" "$tag"
+  log_info "postgres $nn: binary packages (no network)"
+  pg_cmd "$nn" --build_deb=1
+  "$ROOT/common/run-in-docker.sh" --network=none "$tag" "$BUILDDIR" -- "${PG_CMD[@]}"
+  version="$(prop_get "$BUILDDIR/neon-postgresql-$nn.properties" VERSION)"
+  shopt -s nullglob
+  debs=("$BUILDDIR/deb/neon-postgresql-$nn"{,-*}"_${version}-${DEB_RELEASE_PG}."*.deb)
+  shopt -u nullglob
+  ((${#debs[@]} > 0)) || die "postgres $nn: no packages for $version in $BUILDDIR/deb"
+  for f in "${debs[@]}"; do add_output "$f"; done
+}
+
+stage_postgres() {
+  local builder nn
+  builder="$(builder_image_tag)"
+  docker image inspect "$builder" >/dev/null 2>&1 ||
+    die "builder image $builder missing; run the builder-image stage"
+  for nn in $EFFECTIVE_MAJORS; do
+    pg_build_major "$nn" "$builder"
+  done
+}
+
 stub() { log_info "stage $1: not implemented"; }
-stage_postgres() { stub postgres; }
 stage_neon() { stub neon; }
 stage_images() { stub images; }
 stage_test_l1() { stub test-l1; }

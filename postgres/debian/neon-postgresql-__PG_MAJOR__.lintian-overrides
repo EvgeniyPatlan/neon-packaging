@@ -1,0 +1,4 @@
+# Installed under /opt/neon/v@PG_MAJOR@ by design (never /usr).
+dir-or-file-in-opt
+# Programs find their libraries via the configure-set rpath under /opt.
+custom-library-search-path

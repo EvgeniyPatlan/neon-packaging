@@ -28,7 +28,9 @@ lint: tools-image
 test: tools-image
 	$(IN_TOOLS) bats tests/unit
 
+TESTS ?= tests/integration
+
 test-integration: tools-image
 	@if compgen -G "$(REPO_DIR)/tests/integration/*.bats" >/dev/null; then \
-	  $(IN_TOOLS) bats tests/integration; \
+	  $(IN_TOOLS) bats $(TESTS); \
 	else echo "no integration tests yet"; fi

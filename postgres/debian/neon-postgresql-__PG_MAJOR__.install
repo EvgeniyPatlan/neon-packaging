@@ -1,0 +1,3 @@
+opt/neon/v@PG_MAJOR@/bin
+opt/neon/v@PG_MAJOR@/lib
+opt/neon/v@PG_MAJOR@/share
