@@ -89,3 +89,323 @@ extensions:
     pg_majors: [17]
     control: online_advisor
     trusted: true
+
+  pgjwt:
+    # Commit-pinned (no releases): <control default_version>+git<sha7>.
+    version: "0.2.0+gitf3d82fd"
+    source:
+      url: https://github.com/michelp/pgjwt/archive/f3d82fd30151e754e19ce5d6a06c71c20689ce3d.tar.gz
+      sha256: dae8ed99eebb7593b43013f6532d772b12dfecd55548d2673f2dfd0163f6d2b9
+    license: MIT
+    type: pgxs
+    pg_majors: [14, 15, 16, 17]
+    # Pure SQL; its control requires pgcrypto, a contrib in neon-postgresql-NN.
+    control: pgjwt
+    trusted: true
+
+  hypopg:
+    version: "1.4.1"
+    source:
+      url: https://github.com/HypoPG/hypopg/archive/refs/tags/1.4.1.tar.gz
+      sha256: 9afe6357fd389d8d33fad81703038ce520b09275ec00153c6c89282bcdedd6bc
+    license: PostgreSQL
+    type: pgxs
+    pg_majors: [14, 15, 16, 17]
+    control: hypopg
+    trusted: true
+
+  pg_hashids:
+    version: "1.2.1"
+    source:
+      url: https://github.com/iCyberon/pg_hashids/archive/refs/tags/v1.2.1.tar.gz
+      sha256: 74576b992d9277c92196dd8d816baa2cc2d8046fe102f3dcd7f3c3febed6822a
+    license: MIT
+    type: pgxs
+    pg_majors: [14, 15, 16, 17]
+    control: pg_hashids
+    trusted: true
+    make_args: USE_PGXS=1
+
+  rum:
+    # Commit-pinned (no release since 1.3.13): <control default_version>+git<sha7>.
+    version: "1.3+gitcb1edff"
+    source:
+      url: https://github.com/postgrespro/rum/archive/cb1edffc57736cd2a4455f8d0feab0d69928da25.tar.gz
+      sha256: 65e0a752e99f4c3226400c9b899f997049e93503db8bf5c8072efa136d32fd83
+    license: PostgreSQL
+    type: pgxs
+    pg_majors: [14, 15, 16, 17]
+    control: rum
+    trusted: true
+    # Required: without it the Makefile builds as an in-tree contrib.
+    make_args: USE_PGXS=1
+    patches:
+      - compute/patches/rum.patch
+
+  pgtap:
+    version: "1.3.3"
+    source:
+      url: https://github.com/theory/pgtap/archive/refs/tags/v1.3.3.tar.gz
+      sha256: 325ea79d0d2515bce96bce43f6823dcd3effbd6c54cb2a4d6c2384fffa3a14c7
+    license: PostgreSQL
+    type: pgxs
+    pg_majors: [14, 15, 16, 17]
+    control: pgtap
+    trusted: true
+    # The Makefile generates sql/pgtap*.sql with perl.
+    build_depends: [perl]
+
+  ip4r:
+    version: "2.4.2"
+    source:
+      url: https://github.com/RhodiumToad/ip4r/archive/refs/tags/2.4.2.tar.gz
+      sha256: 0f7b1f159974f49a47842a8ab6751aecca1ed1142b6d5e38d81b064b2ead1b4b
+    license: PostgreSQL
+    type: pgxs
+    pg_majors: [14, 15, 16, 17]
+    control: ip4r
+    trusted: true
+
+  prefix:
+    version: "1.2.10"
+    source:
+      url: https://github.com/dimitri/prefix/archive/refs/tags/v1.2.10.tar.gz
+      sha256: 4342f251432a5f6fb05b8597139d3ccde8dcf87e8ca1498e7ee931ca057a8575
+    license: PostgreSQL
+    type: pgxs
+    pg_majors: [14, 15, 16, 17]
+    control: prefix
+    trusted: true
+
+  hll:
+    version: "2.18"
+    source:
+      url: https://github.com/citusdata/postgresql-hll/archive/refs/tags/v2.18.tar.gz
+      sha256: e2f55a6f4c4ab95ee4f1b4a2b73280258c5136b161fe9d059559556079694f0e
+    license: Apache-2.0
+    type: pgxs
+    pg_majors: [14, 15, 16, 17]
+    control: hll
+    trusted: true
+    # OBJS include src/*.cpp
+    build_depends: [g++]
+
+  plpgsql_check:
+    version: "2.7.11"
+    source:
+      url: https://github.com/okbob/plpgsql_check/archive/refs/tags/v2.7.11.tar.gz
+      sha256: 208933f8dbe8e0d2628eb3851e9f52e6892b8e280c63700c0f1ce7883625d172
+    license: MIT
+    type: pgxs
+    pg_majors: [14, 15, 16, 17]
+    control: plpgsql_check
+    trusted: true
+    make_args: USE_PGXS=1
+    # The server's utils/pg_locale.h includes unicode/ucol.h (PG is built with ICU).
+    build_depends: [libicu-dev]
+
+  pg_cron:
+    version: "1.6.4"
+    source:
+      url: https://github.com/citusdata/pg_cron/archive/refs/tags/v1.6.4.tar.gz
+      sha256: 52d1850ee7beb85a4cb7185731ef4e5a90d1de216709d8988324b0d02e76af61
+    license: PostgreSQL
+    type: pgxs
+    pg_majors: [14, 15, 16, 17]
+    control: pg_cron
+    must_have: true
+    trusted: true
+    # SHLIB_LINK = $(libpq): libpq.so comes from neon-postgresql-NN-dev.
+    # Upstream's pg_cron.patch only edits REGRESS_OPTS (test-only): not applied.
+    build_depends: []
+    test:
+      preload: pg_cron
+
+  pg_uuidv7:
+    version: "1.6.0"
+    source:
+      url: https://github.com/fboulnois/pg_uuidv7/archive/refs/tags/v1.6.0.tar.gz
+      sha256: 0fa6c710929d003f6ce276a7de7a864e9d1667b2d78be3dc2c07f2409eb55867
+    license: MPL-2.0
+    type: pgxs
+    pg_majors: [14, 15, 16, 17]
+    control: pg_uuidv7
+    trusted: true
+
+  pg_roaringbitmap:
+    version: "0.5.4"
+    source:
+      url: https://github.com/ChenHuajun/pg_roaringbitmap/archive/refs/tags/v0.5.4.tar.gz
+      sha256: b75201efcb1c2d1b014ec4ae6a22769cc7a224e6e406a587f5784a37b6b5a2aa
+    license: Apache-2.0
+    type: pgxs
+    pg_majors: [14, 15, 16, 17]
+    control: roaringbitmap
+    trusted: true
+
+  pg_semver:
+    # 0.40.0 breaks compatibility: upstream uses it for v17 only.
+    version: "0.40.0"
+    source:
+      url: https://github.com/theory/pg-semver/archive/refs/tags/v0.40.0.tar.gz
+      sha256: 3e50bcc29a0e2e481e7b6d2bc937cadc5f5869f55d983b5a1aafeb49f5425cfc
+    license: PostgreSQL
+    type: pgxs
+    pg_majors: [14, 15, 16, 17]
+    per_major:
+      14:
+        version: "0.32.1"
+        source:
+          url: https://github.com/theory/pg-semver/archive/refs/tags/v0.32.1.tar.gz
+          sha256: fbdaf7512026d62eec03fad8687c15ed509b6ba395bff140acd63d2e4fbe25d7
+      15:
+        version: "0.32.1"
+        source:
+          url: https://github.com/theory/pg-semver/archive/refs/tags/v0.32.1.tar.gz
+          sha256: fbdaf7512026d62eec03fad8687c15ed509b6ba395bff140acd63d2e4fbe25d7
+      16:
+        version: "0.32.1"
+        source:
+          url: https://github.com/theory/pg-semver/archive/refs/tags/v0.32.1.tar.gz
+          sha256: fbdaf7512026d62eec03fad8687c15ed509b6ba395bff140acd63d2e4fbe25d7
+    control: semver
+    trusted: true
+
+  postgresql-unit:
+    version: "7.9"
+    source:
+      url: https://github.com/df7cb/postgresql-unit/archive/refs/tags/7.9.tar.gz
+      sha256: e46de6245dcc8b2c2ecf29873dbd43b2b346773f31dd5ce4b8315895a052b456
+    license: GPL-3+
+    type: pgxs
+    pg_majors: [14, 15, 16, 17]
+    # neon-postgresql-NN-unit, as Debian's postgresql-NN-unit
+    package: unit
+    control: unit
+    trusted: true
+    # unitparse.{l,y}. Upstream's post-install sed of unit*.sql is not ported:
+    # the Makefile bakes the final /opt/neon/vNN datadir in already.
+    build_depends: [bison, flex]
+
+  wal2json:
+    version: "2.6"
+    source:
+      url: https://github.com/eulerto/wal2json/archive/refs/tags/wal2json_2_6.tar.gz
+      sha256: 18b4bdec28c74a8fc98a11c72de38378a760327ef8e5e42e975b0029eb96ba0d
+    license: BSD-3-Clause
+    type: pgxs
+    pg_majors: [14, 15, 16, 17]
+    control: null
+    trusted: false
+    test:
+      skip_create: "output plugin, no extension"
+
+  pg_ivm:
+    version: "1.9"
+    source:
+      url: https://github.com/sraoss/pg_ivm/archive/refs/tags/v1.9.tar.gz
+      sha256: 59e15722939f274650abf637f315dd723c87073496ca77236b044cb205270d8b
+    license: PostgreSQL
+    type: pgxs
+    pg_majors: [14, 15, 16, 17]
+    control: pg_ivm
+    trusted: true
+
+  pg_partman:
+    version: "5.1.0"
+    source:
+      url: https://github.com/pgpartman/pg_partman/archive/refs/tags/v5.1.0.tar.gz
+      sha256: 3e3a27d7ff827295d5c55ef72f07a49062d6204b3cb0b9a048645d6db9f3cb9f
+    license: PostgreSQL
+    type: pgxs
+    pg_majors: [14, 15, 16, 17]
+    control: pg_partman
+    must_have: true
+    trusted: true
+    # bin/common/*.py helper scripts are installed into /opt/neon/vNN/bin.
+    runtime_depends: [python3]
+    patches:
+      - overrides/pg_partman/patches/python3-shebang.patch
+
+  pg_repack:
+    version: "1.5.2"
+    source:
+      url: https://github.com/reorg/pg_repack/archive/refs/tags/ver_1.5.2.tar.gz
+      sha256: 4516cad42251ed3ad53ff619733004db47d5755acac83f75924cd94d1c4fb681
+    license: BSD-3-Clause
+    type: pgxs
+    pg_majors: [14, 15, 16, 17]
+    # Also installs the pg_repack client into /opt/neon/vNN/bin. Upstream's
+    # pg_repack.patch is test-only: not applied.
+    control: pg_repack
+    trusted: false
+    # The client links pg_config --libs (lib/ filters only -lpam -lxml2 -lxslt);
+    # zstd is linked on v15+ only and harmless on v14.
+    build_depends: [libseccomp-dev, liblz4-dev, libzstd-dev, libssl-dev, zlib1g-dev, libreadline-dev]
+
+  pgaudit:
+    # Base values are the newest major; every major is listed explicitly below.
+    version: "17.1"
+    source:
+      url: https://github.com/pgaudit/pgaudit/archive/refs/tags/17.1.tar.gz
+      sha256: 9c5f37504d393486cc75d2ced83f75f5899be64fa85f689d6babb833b4361e6c
+    license: PostgreSQL
+    type: pgxs
+    pg_majors: [14, 15, 16, 17]
+    # The patches are functional: no audit logging in parallel workers.
+    per_major:
+      14:
+        version: "1.6.3"
+        source:
+          url: https://github.com/pgaudit/pgaudit/archive/refs/tags/1.6.3.tar.gz
+          sha256: 37a8f5a7cc8d9188e536d15cf0fdc457fcdab2547caedb54442c37f124110919
+        patches:
+          - compute/patches/pgaudit-parallel_workers-v14.patch
+      15:
+        version: "1.7.1"
+        source:
+          url: https://github.com/pgaudit/pgaudit/archive/refs/tags/1.7.1.tar.gz
+          sha256: e9c8e6e092d82b2f901d72555ce0fe7780552f35f8985573796cd7e64b09d4ec
+        patches:
+          - compute/patches/pgaudit-parallel_workers-v15.patch
+      16:
+        version: "16.1"
+        source:
+          url: https://github.com/pgaudit/pgaudit/archive/refs/tags/16.1.tar.gz
+          sha256: 3bae908ab70ba0c6f51224009dbcfff1a97bd6104c6273297a64292e1b921fee
+        patches:
+          - compute/patches/pgaudit-parallel_workers-v16.patch
+      17:
+        version: "17.1"
+        source:
+          url: https://github.com/pgaudit/pgaudit/archive/refs/tags/17.1.tar.gz
+          sha256: 9c5f37504d393486cc75d2ced83f75f5899be64fa85f689d6babb833b4361e6c
+        # neon's v17 patch needs fuzz against 17.1, which dpkg-source refuses: a
+        # refreshed copy with the identical change.
+        patches:
+          - overrides/pgaudit/patches/pgaudit-parallel_workers-v17.patch
+    control: pgaudit
+    must_have: true
+    trusted: false
+    make_args: USE_PGXS=1
+    # The server's libpq/libpq-be.h includes openssl/ssl.h (PG is built with OpenSSL).
+    build_depends: [libssl-dev]
+    test:
+      preload: pgaudit
+
+  pgauditlogtofile:
+    version: "1.6.4"
+    source:
+      url: https://github.com/fmbiete/pgauditlogtofile/archive/refs/tags/v1.6.4.tar.gz
+      sha256: ef801eb09c26aaa935c0dabd92c81eb9ebe338930daa9674d420a280c6bc2d70
+    license: PostgreSQL
+    type: pgxs
+    pg_majors: [14, 15, 16, 17]
+    control: pgauditlogtofile
+    trusted: false
+    make_args: USE_PGXS=1
+    # The server's libpq/libpq-be.h includes openssl/ssl.h.
+    build_depends: [libssl-dev]
+    depends: [pgaudit]
+    test:
+      preload: "pgaudit,pgauditlogtofile"

@@ -219,3 +219,51 @@ setup() {
     [ "$status" -eq 0 ]
   done
 }
+
+@test "the real manifest plans the 23 batch (a) extensions; must_have is exactly the four" {
+  run ext_plan "$M" all
+  [ "$status" -eq 0 ]
+  [ "${#lines[@]}" -eq 23 ]
+  [ "$(awk -F'\t' '$5 == 1 { print $1 }' <<<"$output" | LC_ALL=C sort | paste -sd,)" = "pg_cron,pg_partman,pgaudit,pgvector" ]
+  # pgauditlogtofile comes after the pgaudit it depends on
+  [ "$(grep -nP '^pgaudit\t' <<<"$output" | cut -d: -f1)" -lt "$(grep -nP '^pgauditlogtofile\t' <<<"$output" | cut -d: -f1)" ]
+  run ext_entry_hashes "$M" all
+  # 22 x 4 majors + online_advisor on 17 only
+  [ "${#lines[@]}" -eq 89 ]
+}
+
+@test "every override patch is listed by its entry and starts with a header saying why" {
+  local p rel name
+  while IFS= read -r p; do
+    rel="${p#"$ROOT"/extensions/}"
+    name="${rel#overrides/}"
+    name="${name%%/*}"
+    grep -qF -- "- $rel" "$M"
+    grep -q '^Description: ' <(sed -n 1p "$p")
+    [ "$(sed -n 2p "$p" | cut -c1)" = " " ]
+  done < <(find "$ROOT/extensions/overrides" -path '*/patches/*.patch')
+}
+
+@test "the real manifest: control names, per-major values and the brief's special cases" {
+  local row
+  run ext_plan "$M" all
+  for row in pgvector:vector pg_roaringbitmap:roaringbitmap pg_semver:semver postgresql-unit:unit wal2json:-; do
+    [ "$(awk -F'\t' -v n="${row%%:*}" '$1 == n { print $6 }' <<<"$output")" = "${row#*:}" ]
+  done
+  [ "$(awk -F'\t' '$1 == "wal2json" { print $8 }' <<<"$output")" = "output plugin, no extension" ]
+  [ "$(awk -F'\t' '$1 == "pgauditlogtofile" { print $4 "|" $7 }' <<<"$output")" = "pgaudit|pgaudit,pgauditlogtofile" ]
+  [ "$(awk -F'\t' '$1 == "pg_cron" { print $7 }' <<<"$output")" = "pg_cron" ]
+  [ "$(awk -F'\t' '$1 == "pgaudit" { print $7 }' <<<"$output")" = "pgaudit" ]
+  run ext_entry_json "$M" pgaudit 15
+  [ "$(jq -r '.version + " " + (.patches | join(","))' <<<"$output")" = "1.7.1 compute/patches/pgaudit-parallel_workers-v15.patch" ]
+  run ext_entry_json "$M" pgaudit 17
+  [ "$(jq -r '.patches | join(",")' <<<"$output")" = "overrides/pgaudit/patches/pgaudit-parallel_workers-v17.patch" ]
+  run ext_entry_json "$M" pg_semver 16
+  [ "$(jq -r .version <<<"$output")" = "0.32.1" ]
+  run ext_entry_json "$M" pg_semver 17
+  [ "$(jq -r .version <<<"$output")" = "0.40.0" ]
+  run ext_entry_json "$M" pg_partman 17
+  [ "$(jq -c .runtime_depends <<<"$output")" = '["python3"]' ]
+  run ext_entry_json "$M" hll 17
+  [ "$(jq -c .build_depends <<<"$output")" = '["g++"]' ]
+}

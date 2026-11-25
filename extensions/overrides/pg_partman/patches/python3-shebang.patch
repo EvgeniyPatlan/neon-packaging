@@ -1,0 +1,34 @@
+Description: run the helper scripts with python3
+ Upstream's bin/common/*.py start with "#!/usr/bin/env python". Debian trixie
+ ships no "python" command (only python3, which the package Depends on), so
+ the installed scripts could not run; lintian flags it as
+ script-uses-unversioned-python-in-shebang (E). Local trixie fix, not upstream.
+Forwarded: not-needed
+
+diff -ru a/bin/common/check_unique_constraint.py b/bin/common/check_unique_constraint.py
+--- a/bin/common/check_unique_constraint.py
++++ b/bin/common/check_unique_constraint.py
+@@ -1,4 +1,4 @@
+-#!/usr/bin/env python
++#!/usr/bin/python3
+ 
+ import argparse, collections, psycopg2, sys, tempfile
+ 
+diff -ru a/bin/common/dump_partition.py b/bin/common/dump_partition.py
+--- a/bin/common/dump_partition.py
++++ b/bin/common/dump_partition.py
+@@ -1,4 +1,4 @@
+-#!/usr/bin/env python
++#!/usr/bin/python3
+ 
+ import argparse, hashlib, os, os.path, psycopg2, subprocess, sys
+ 
+diff -ru a/bin/common/vacuum_maintenance.py b/bin/common/vacuum_maintenance.py
+--- a/bin/common/vacuum_maintenance.py
++++ b/bin/common/vacuum_maintenance.py
+@@ -1,4 +1,4 @@
+-#!/usr/bin/env python
++#!/usr/bin/python3
+ 
+ import argparse, psycopg2, sys
+ 
