@@ -1,0 +1,164 @@
+#!/usr/bin/env bash
+# Shared bash library. Source after versions.sh. Sourcing has no side effects.
+# shellcheck disable=SC2034  # documented output variables are consumed by callers
+
+_timestamp() { date -u +%Y-%m-%dT%H:%M:%SZ; }
+
+log_info() { printf '[%s] INFO: %s\n' "$(_timestamp)" "$*" >&2; }
+log_error() { printf '[%s] ERROR: %s\n' "$(_timestamp)" "$*" >&2; }
+
+die() {
+  local msg="$1" code="${2:-1}"
+  log_error "$msg"
+  exit "$code"
+}
+
+builder_usage() {
+  cat <<USAGE
+Usage: $0 --builddir=ABS_PATH [options]
+  --builddir=DIR        absolute work directory (required)
+  --repo=URL            neon git repository (default: ${NEON_REPO:-})
+  --branch=REF          neon branch/tag/sha (default: ${NEON_BRANCH:-})
+  --pg_major=N          postgres major, one of: ${PG_MAJORS:-}
+  --install_deps=0|1    install build dependencies
+  --get_sources=0|1     fetch sources and create tarball
+  --build_src_deb=0|1   build source package
+  --build_deb=0|1       build binary packages
+  --help                show this help
+USAGE
+}
+
+# Sets WORKDIR REPO BRANCH INSTALL SOURCE SDEB DEB PG_MAJOR.
+parse_builder_args() {
+  WORKDIR="" REPO="${NEON_REPO:-}" BRANCH="${NEON_BRANCH:-}"
+  INSTALL=0 SOURCE=0 SDEB=0 DEB=0 PG_MAJOR=""
+  local arg
+  for arg in "$@"; do
+    case "$arg" in
+      --builddir=*) WORKDIR="${arg#*=}" ;;
+      --repo=*) REPO="${arg#*=}" ;;
+      --branch=*) BRANCH="${arg#*=}" ;;
+      --install_deps=*) INSTALL="${arg#*=}" ;;
+      --get_sources=*) SOURCE="${arg#*=}" ;;
+      --build_src_deb=*) SDEB="${arg#*=}" ;;
+      --build_deb=*) DEB="${arg#*=}" ;;
+      --pg_major=*) PG_MAJOR="${arg#*=}" ;;
+      --help) builder_usage; exit 0 ;;
+      *) die "unknown option: $arg" 2 ;;
+    esac
+  done
+  _validate_builder_args
+}
+
+_validate_builder_args() {
+  [[ -n "$WORKDIR" ]] || die "--builddir is required" 2
+  [[ "$WORKDIR" == /* ]] || die "--builddir must be an absolute path: $WORKDIR" 2
+  [[ -z "$PG_MAJOR" ]] && return 0
+  local m
+  for m in ${PG_MAJORS:-}; do
+    [[ "$m" == "$PG_MAJOR" ]] && return 0
+  done
+  die "--pg_major must be one of: ${PG_MAJORS:-} (got $PG_MAJOR)" 2
+}
+
+# Sets OS_NAME and ARCH.
+get_system() {
+  local file="${OS_RELEASE_FILE:-/etc/os-release}" codename
+  codename="$(sed -n 's/^VERSION_CODENAME=//p' "$file" | head -n1 | tr -d '"')"
+  [[ -n "$codename" ]] || die "no VERSION_CODENAME in $file"
+  OS_NAME="$codename"
+  if command -v dpkg >/dev/null 2>&1; then
+    ARCH="$(dpkg --print-architecture)"
+  else
+    ARCH=amd64
+  fi
+}
+
+deb_version() { printf '1:%s-%s.%s\n' "$1" "$2" "$3"; }
+neon_upstream_version() { printf '0.%s\n' "$1"; }
+pg_upstream_version() { printf '%s+neon%s\n' "$1" "$2"; }
+
+prop_set() {
+  local file="$1" key="$2" value="$3" tmp
+  tmp="$(mktemp "${file}.XXXXXX")"
+  if [[ -f "$file" ]]; then
+    grep -v "^${key}=" "$file" >"$tmp" || true
+  fi
+  printf '%s=%s\n' "$key" "$value" >>"$tmp"
+  mv "$tmp" "$file"
+}
+
+prop_get() {
+  local file="$1" key="$2" line
+  [[ -f "$file" ]] || return 1
+  line="$(grep "^${key}=" "$file")" || return 1
+  printf '%s\n' "${line##*$'\n'}" | sed "s/^${key}=//"
+}
+
+# sha256 over each argument: file contents if a file, else the literal string.
+inputs_hash() {
+  local arg
+  for arg in "$@"; do
+    if [[ -f "$arg" ]]; then
+      printf 'file:%s\n' "$(sha256sum <"$arg" | cut -d' ' -f1)"
+    else
+      printf 'str:%s\n' "$arg"
+    fi
+  done | sha256sum | cut -d' ' -f1
+}
+
+stage_is_current() {
+  local stamp="$1/$2" hash="$3" line
+  [[ -f "$stamp" ]] || return 1
+  [[ "$(head -n1 "$stamp")" == "$hash" ]] || return 1
+  while IFS= read -r line; do
+    [[ -e "$line" ]] || return 1
+  done < <(tail -n +2 "$stamp")
+  return 0
+}
+
+stage_mark_done() {
+  local dir="$1" name="$2" hash="$3"
+  shift 3
+  mkdir -p "$dir"
+  { printf '%s\n' "$hash"; (( $# )) && printf '%s\n' "$@"; } >"$dir/$name"
+}
+
+_sed_escape() { printf '%s' "$1" | sed -e 's/[\\&|]/\\&/g'; }
+
+# Replaces @KEY@ in contents and __KEY__ in file/dir names.
+render_template() {
+  local src="$1" dest="$2" kv key val path base
+  shift 2
+  mkdir -p "$dest"
+  cp -a "$src/." "$dest/"
+  for kv in "$@"; do
+    key="${kv%%=*}"
+    val="${kv#*=}"
+    while IFS= read -r -d '' path; do
+      sed -i -e "s|@${key}@|$(_sed_escape "$val")|g" "$path"
+    done < <(find "$dest" -type f -print0)
+    while IFS= read -r -d '' path; do
+      base="$(basename "$path")"
+      mv "$path" "$(dirname "$path")/${base//__${key}__/$val}"
+    done < <(find "$dest" -depth -name "*__${key}__*" -print0)
+  done
+}
+
+refresh_local_repo() {
+  local debdir="$1" repodir="$2"
+  mkdir -p "$repodir"
+  cp -f "$debdir"/*.deb "$repodir/"
+  (cd "$repodir" && apt-ftparchive packages . >Packages && gzip -9nkf Packages)
+}
+
+enable_local_repo() {
+  local repodir="$1"
+  printf 'deb [trusted=yes] file:%s ./\n' "$repodir" >/etc/apt/sources.list.d/neon-local.list
+  apt-get update
+}
+
+install_build_deps() {
+  local src="$1"
+  mk-build-deps -i -r -t 'apt-get -y --no-install-recommends' "$src/debian/control"
+}
