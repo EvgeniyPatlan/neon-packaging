@@ -490,6 +490,44 @@ stage_reason() {
   fi
 }
 
+# prune_stale_outputs STAGE NEW_OUTPUTS_FILE -> after STAGE ran successfully,
+# removes the files its previous stamp recorded that the new run did not
+# produce, then makes repo/ match deb/. Only files that the stage itself
+# recorded are removed (never by name pattern: neon-postgresql-17-neon shares
+# a prefix with neon-postgresql-17), only regular files inside BUILDDIR, and
+# never a file that another stage's stamp lists.
+prune_stale_outputs() {
+  local stage="$1" new_file="$2" stamp="$BUILDDIR/.stamps/$1" f other removed=0 gone
+  local -A keep=()
+  if [[ -f "$stamp" ]]; then
+    while IFS= read -r f; do keep["$f"]=1; done <"$new_file"
+    for other in "$BUILDDIR"/.stamps/*; do
+      [[ -f "$other" && "$other" != "$stamp" ]] || continue
+      while IFS= read -r f; do keep["$f"]=1; done < <(tail -n +2 "$other")
+    done
+    while IFS= read -r f; do
+      [[ -n "$f" && -z "${keep[$f]:-}" ]] || continue
+      [[ "$f" == "$BUILDDIR"/* && "$f" != *..* && -f "$f" && ! -L "$f" ]] || continue
+      rm -f "$f"
+      log_info "stage $stage: removed stale output $f"
+      removed=1
+    done < <(tail -n +2 "$stamp")
+  fi
+  # Cheap and idempotent: also drops repo/ copies whose deb/ file is gone.
+  gone="$(prune_repo_to_match "$BUILDDIR/deb" "$BUILDDIR/repo")"
+  if ((removed)) || [[ -n "$gone" ]]; then refresh_repo_index; fi
+}
+
+# refresh_repo_index -> regenerates repo/Packages from repo/ (apt-ftparchive
+# lives in the builder image, not necessarily on the host).
+refresh_repo_index() {
+  local image
+  [[ -d "$BUILDDIR/repo" ]] || return 0
+  image="$(require_builder_image)"
+  "$ROOT/common/run-in-docker.sh" "$image" "$BUILDDIR" -- \
+    bash -c 'source /packaging/common/common-functions.sh && refresh_local_repo /build/deb /build/repo'
+}
+
 run_stage() {
   local stage="$1" hash="$2" log="$BUILDDIR/logs/$1.log" rc=0 outputs=()
   STAGE_OUTPUTS_FILE="$(mktemp "$BUILDDIR/.stamps/.outputs.XXXXXX")"
@@ -509,6 +547,9 @@ run_stage() {
     die "stage $stage failed, see $log"
   fi
   mapfile -t outputs <"$STAGE_OUTPUTS_FILE"
+  # Prune before stamping: a crash in between leaves the old stamp pointing at
+  # removed files, so the stage simply re-runs.
+  prune_stale_outputs "$stage" "$STAGE_OUTPUTS_FILE"
   rm -f "$STAGE_OUTPUTS_FILE"
   stage_mark_done "$BUILDDIR/.stamps" "$stage" "$hash" "${outputs[@]}"
   log_info "stage $stage: done"

@@ -150,10 +150,29 @@ render_template() {
   done
 }
 
+# prune_repo_to_match DEBDIR REPODIR -> removes REPODIR/*.deb that have no
+# file of the same name in DEBDIR and echoes each removed name. DEBDIR is the
+# source of truth; REPODIR only mirrors it.
+prune_repo_to_match() {
+  local debdir="$1" repodir="$2" f
+  [[ -d "$repodir" ]] || return 0
+  for f in "$repodir"/*.deb; do
+    [[ -e "$f" ]] || continue
+    [[ -e "$debdir/${f##*/}" ]] && continue
+    rm -f "$f"
+    printf '%s\n' "${f##*/}"
+  done
+}
+
+# refresh_local_repo DEBDIR REPODIR -> REPODIR holds exactly DEBDIR's debs,
+# plus a Packages index.
 refresh_local_repo() {
-  local debdir="$1" repodir="$2"
+  local debdir="$1" repodir="$2" f
   mkdir -p "$repodir"
-  cp -f "$debdir"/*.deb "$repodir/"
+  prune_repo_to_match "$debdir" "$repodir" >/dev/null
+  for f in "$debdir"/*.deb; do
+    [[ -e "$f" ]] && cp -f "$f" "$repodir/"
+  done
   (cd "$repodir" && apt-ftparchive packages . >Packages && gzip -9nkf Packages)
 }
 

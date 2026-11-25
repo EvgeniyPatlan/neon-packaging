@@ -69,7 +69,8 @@ bump `DEB_RELEASE_PG` / `DEB_RELEASE_NEON` to publish a new revision of the same
 
 Run in this order; each is stamped in `$BUILDDIR/.stamps` with a hash of its inputs (repo, branch,
 majors, its own scripts, and the outputs of earlier stages it consumes). A stage is skipped only if
-the hash matches and all recorded outputs still exist.
+the hash matches and all recorded outputs still exist. When a stage does run, it removes the
+outputs its previous stamp recorded and the new run did not produce (see Known limitations).
 
 | Stage | What it does |
 |---|---|
@@ -190,8 +191,13 @@ stamps and resume behavior as a local run.
   images under the build dir accumulate.
 - The Neon ref must use the Rust version pinned as `RUST_VERSION`; the build fails before compiling
   if `rust-toolchain.toml` disagrees.
-- Stale debs from earlier builds stay in `build/deb` and `build/repo` and show up in the manifest
-  and the archive. Use a clean build dir (or `--force` to rebuild); pruning is planned.
+- Pruning is limited to what a stage itself recorded: when a stage re-runs and succeeds, the outputs
+  its previous stamp lists (debs in `build/deb`, image tarballs and tags in `build/images`) that the
+  new run did not produce are removed, and `build/repo` is then made to match `build/deb`. Files not
+  recorded by any stamp (debs from before stamps existed, a hand-built deb, a stage that failed
+  halfway) are never touched, so a build dir that predates this behavior may still hold old versions;
+  remove them by hand or use a clean build dir. Source packages and tarballs in `build/source_deb`
+  and `build/source_tarball`, logs, deps images and caches are not pruned.
 - The compute image `ENTRYPOINT` has no default `-b`; a standalone `docker run` must pass
   `-b /opt/neon/vNN/bin/postgres` (compose does).
 - The manifest records the builder image tag, not its digest.

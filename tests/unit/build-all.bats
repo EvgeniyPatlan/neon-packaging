@@ -448,3 +448,120 @@ run_with_stage() {
   [[ "$output" == *"does-not-exist"* ]]
   [[ "$output" == *"does not appear to be a git repository"* || "$output" == *"fatal"* ]]
 }
+
+# mkdeb NAME VERSION -> deb/NAME_VERSION_amd64.deb (a real, minimal package)
+mkdeb() {
+  local d="$T/mk/$1_$2"
+  mkdir -p "$d/DEBIAN" "$T/deb"
+  printf 'Package: %s\nVersion: %s\nArchitecture: amd64\nMaintainer: x <x@y>\nDescription: t\n' "$1" "$2" >"$d/DEBIAN/control"
+  dpkg-deb --build "$d" "$T/deb/$1_$2_amd64.deb" >/dev/null
+}
+
+# stamp STAGE FILE... -> a stamp for STAGE recording FILEs as outputs
+stamp() {
+  local stage="$1"
+  shift
+  mkdir -p "$T/.stamps" "$T/logs"
+  printf '%s\n' oldhash "$@" >"$T/.stamps/$stage"
+}
+
+# run_stage_with STAGE BODY -> runs run_stage with stage_<STAGE> = BODY and
+# the container-only repo index step stubbed out
+run_stage_with() {
+  run bash -c 'source "$1/build-all.sh"; BUILDDIR="$2"; mkdir -p "$BUILDDIR/logs" "$BUILDDIR/.stamps"
+    refresh_repo_index() { echo "index-refreshed" >>"$BUILDDIR/index.calls"; }
+    eval "stage_$3() { $4; }"; run_stage "$3" newhash' _ "$ROOT" "$T" "$1" "$2"
+}
+
+@test "a re-run stage removes its previous outputs that the new run did not produce" {
+  mkdir -p "$T/deb"
+  touch "$T/deb/old.deb" "$T/deb/kept.deb" "$T/deb/unrelated.deb"
+  stamp postgres "$T/deb/old.deb" "$T/deb/kept.deb"
+  run_stage_with postgres "touch $T/deb/new.deb; add_output $T/deb/new.deb; add_output $T/deb/kept.deb"
+  [ "$status" -eq 0 ]
+  [ ! -e "$T/deb/old.deb" ]
+  [ -e "$T/deb/kept.deb" ]
+  [ -e "$T/deb/new.deb" ]
+  [ -e "$T/deb/unrelated.deb" ]
+  [ "$(head -n1 "$T/.stamps/postgres")" = newhash ]
+}
+
+@test "postgres re-run with a new version prunes only postgres debs, not neon-postgresql-17-neon" {
+  mkdeb neon-postgresql-17 17.1+neon1-1.trixie
+  mkdeb neon-postgresql-17-dev 17.1+neon1-1.trixie
+  mkdeb neon-postgresql-17-neon 0.1-1.trixie
+  mkdeb neon-storage 0.1-1.trixie
+  mkdir -p "$T/repo"
+  cp "$T"/deb/*.deb "$T/repo/"
+  stamp postgres "$T/deb/neon-postgresql-17_17.1+neon1-1.trixie_amd64.deb" \
+    "$T/deb/neon-postgresql-17-dev_17.1+neon1-1.trixie_amd64.deb"
+  stamp neon "$T/deb/neon-postgresql-17-neon_0.1-1.trixie_amd64.deb" \
+    "$T/deb/neon-storage_0.1-1.trixie_amd64.deb"
+  mkdeb neon-postgresql-17 17.2+neon2-1.trixie
+  mkdeb neon-postgresql-17-dev 17.2+neon2-1.trixie
+  run_stage_with postgres "add_output $T/deb/neon-postgresql-17_17.2+neon2-1.trixie_amd64.deb; add_output $T/deb/neon-postgresql-17-dev_17.2+neon2-1.trixie_amd64.deb"
+  [ "$status" -eq 0 ]
+  [ ! -e "$T/deb/neon-postgresql-17_17.1+neon1-1.trixie_amd64.deb" ]
+  [ ! -e "$T/deb/neon-postgresql-17-dev_17.1+neon1-1.trixie_amd64.deb" ]
+  [ -e "$T/deb/neon-postgresql-17_17.2+neon2-1.trixie_amd64.deb" ]
+  [ -e "$T/deb/neon-postgresql-17-neon_0.1-1.trixie_amd64.deb" ]
+  [ -e "$T/deb/neon-storage_0.1-1.trixie_amd64.deb" ]
+  # the neon stamp is untouched
+  [ "$(head -n1 "$T/.stamps/neon")" = oldhash ]
+  [ ! -e "$T/repo/neon-postgresql-17_17.1+neon1-1.trixie_amd64.deb" ]
+  [ -e "$T/repo/neon-postgresql-17-neon_0.1-1.trixie_amd64.deb" ]
+  # repo/ mirrors deb/ (the builder copies the new debs; copy them here)
+  cp "$T"/deb/*.deb "$T/repo/"
+  run bash -c 'source "$1/build-all.sh"; prune_repo_to_match "$2/deb" "$2/repo"' _ "$ROOT" "$T"
+  [ "$(ls "$T/deb")" = "$(ls "$T/repo")" ]
+}
+
+@test "pruning removes stale debs from repo/ and refreshes the repo index" {
+  mkdeb neon-storage 0.1-1.trixie
+  mkdir -p "$T/repo"
+  cp "$T"/deb/*.deb "$T/repo/"
+  stamp neon "$T/deb/neon-storage_0.1-1.trixie_amd64.deb"
+  mkdeb neon-storage 0.2-1.trixie
+  cp "$T/deb/neon-storage_0.2-1.trixie_amd64.deb" "$T/repo/"
+  run_stage_with neon "add_output $T/deb/neon-storage_0.2-1.trixie_amd64.deb"
+  [ "$status" -eq 0 ]
+  [ "$(ls "$T/deb")" = neon-storage_0.2-1.trixie_amd64.deb ]
+  [ "$(ls "$T/repo")" = neon-storage_0.2-1.trixie_amd64.deb ]
+  grep -q index-refreshed "$T/index.calls"
+}
+
+@test "write-manifest lists only the debs left after pruning" {
+  mkdeb neon-storage 0.1-1.trixie
+  stamp neon "$T/deb/neon-storage_0.1-1.trixie_amd64.deb"
+  mkdeb neon-storage 0.2-1.trixie
+  run_stage_with neon "add_output $T/deb/neon-storage_0.2-1.trixie_amd64.deb"
+  [ "$status" -eq 0 ]
+  run "$WM" "$T"
+  [ "$status" -eq 0 ]
+  [ "$(jq -r '.packages | length' "$T/build-manifest.json")" = 1 ]
+  [ "$(jq -r '.packages[0].version' "$T/build-manifest.json")" = 0.2-1.trixie ]
+}
+
+@test "a failed stage prunes nothing and keeps its old stamp" {
+  mkdir -p "$T/deb"
+  touch "$T/deb/old.deb"
+  stamp postgres "$T/deb/old.deb"
+  run_stage_with postgres "false"
+  [ "$status" -ne 0 ]
+  [ -e "$T/deb/old.deb" ]
+  [ "$(head -n1 "$T/.stamps/postgres")" = oldhash ]
+}
+
+@test "pruning never removes files outside the build dir or listed by another stage" {
+  mkdir -p "$T/deb" "$T-outside"
+  touch "$T/deb/shared.deb" "$T/deb/old.deb" "$T-outside/f"
+  stamp postgres "$T/deb/old.deb" "$T/deb/shared.deb" "$T-outside/f" "$T/deb"
+  stamp neon "$T/deb/shared.deb"
+  run_stage_with postgres "true"
+  [ "$status" -eq 0 ]
+  [ ! -e "$T/deb/old.deb" ]
+  [ -e "$T/deb/shared.deb" ]
+  [ -e "$T-outside/f" ]
+  [ -d "$T/deb" ]
+  rm -rf "$T-outside"
+}
