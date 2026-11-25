@@ -15,35 +15,14 @@ source "$ROOT/common/versions.sh"
 source "$ROOT/common/common-functions.sh"
 # shellcheck source=tests/lib/junit.sh
 source "$ROOT/tests/lib/junit.sh"
+# shellcheck source=tests/lib/majors.sh
+source "$ROOT/tests/lib/majors.sh"
 # shellcheck source=tests/lib/run-group.sh
 source "$ROOT/tests/lib/run-group.sh"
 # shellcheck source=tests/lib/level2-cases.sh
 source "$ROOT/tests/lib/level2-cases.sh"
 
 LOG_DIR=""
-
-# normalize_majors "A,B C" -> "A B C" sorted and deduplicated; fails on
-# anything that is not a number
-normalize_majors() {
-  local m majors=()
-  for m in ${1//,/ }; do
-    [[ "$m" =~ ^[0-9]+$ ]] || { log_error "invalid pg major: $m"; return 1; }
-    majors+=("$m")
-  done
-  ((${#majors[@]})) || { log_error "no pg majors given"; return 1; }
-  printf '%s\n' "${majors[@]}" | sort -un | paste -sd ' '
-}
-
-# discover_majors -> majors that have a properties file in BUILDDIR
-discover_majors() {
-  local f found=""
-  for f in "$BUILDDIR"/neon-postgresql-*.properties; do
-    [[ -e "$f" ]] || continue
-    found+=" $(prop_get "$f" PG_MAJOR)"
-  done
-  [[ -n "$found" ]] || die "no neon-postgresql-NN.properties in $BUILDDIR and no PG_MAJORS given" 1
-  echo "$found"
-}
 
 # docker_level2 -> the whole stack test in one throwaway container. --init
 # reaps the daemons neon_local leaves behind; postgres wants more than the
