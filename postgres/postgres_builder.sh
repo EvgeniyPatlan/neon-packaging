@@ -74,7 +74,7 @@ pg_minor_from_revisions() {
 
 get_sources() {
   local pg_sha pg_minor version stage sub tarball mtime p
-  checkout_neon "$SRCROOT" "$REPO" "$BRANCH"
+  checkout_neon "$SRCROOT" "$REPO" "$BRANCH" "$REF_SHA"
   check_rust_version "$NEON_SRC" "$RUST_VERSION"
   pg_sha="$(init_pg_submodule "$NEON_SRC" "$PG_MAJOR" "$PG_SUBMODULE_URL")"
   pg_minor="$(pg_minor_from_revisions "$pg_sha")"
@@ -104,7 +104,7 @@ get_sources() {
   prop_set "$PROPS" PRODUCT "$PRODUCT"
   prop_set "$PROPS" VERSION "$version"
   prop_set "$PROPS" RELEASE "$DEB_RELEASE_PG"
-  prop_set "$PROPS" NEON_SHA "$NEON_SHA"
+  record_neon_ref "$PROPS" "$BRANCH" "$NEON_SHA"
   prop_set "$PROPS" NEON_COUNT "$NEON_COUNT"
   prop_set "$PROPS" TARBALL "source_tarball/$(basename "$tarball")"
   prop_set "$PROPS" PG_MAJOR "$PG_MAJOR"

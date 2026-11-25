@@ -254,7 +254,7 @@ pg_cmd() {
   BUILD_CMD=(env "PG_SUBMODULE_URL=$PG_SUBMODULE_URL" "DEB_RELEASE_PG=$DEB_RELEASE_PG"
     "MAINTAINER=$MAINTAINER" "RUST_VERSION=$RUST_VERSION"
     /packaging/postgres/postgres_builder.sh --builddir=/build "--repo=$REPO"
-    "--branch=$BRANCH" "--pg_major=$nn" "$@")
+    "--branch=$BRANCH" "--ref_sha=$REF_SHA" "--pg_major=$nn" "$@")
 }
 
 # pg_deps_tag NN BUILDER_IMAGE -> echoes neon-deps:pg-NN-<hash>
@@ -303,7 +303,7 @@ neon_cmd() {
   BUILD_CMD=(env "PG_MAJORS=$EFFECTIVE_MAJORS" "DEB_RELEASE_NEON=$DEB_RELEASE_NEON"
     "MAINTAINER=$MAINTAINER" "RUST_VERSION=$RUST_VERSION"
     /packaging/neon/neon_builder.sh --builddir=/build "--repo=$REPO"
-    "--branch=$BRANCH" "$@")
+    "--branch=$BRANCH" "--ref_sha=$REF_SHA" "$@")
 }
 
 # neon_deps_tag BUILDER_IMAGE -> echoes neon-deps:neon-<hash>; the hash covers
@@ -519,6 +519,7 @@ write_manifest() {
   image="$(builder_image_tag)"
   prop_set "$BUILDDIR/build-all.properties" NEON_REPO "$REPO"
   prop_set "$BUILDDIR/build-all.properties" NEON_REF "$BRANCH"
+  prop_set "$BUILDDIR/build-all.properties" NEON_REF_SHA "$REF_SHA"
   prop_set "$BUILDDIR/build-all.properties" BUILDER_IMAGE "$image"
   "$ROOT/common/run-in-docker.sh" "$image" "$BUILDDIR" -- \
     /packaging/common/write-manifest.sh /build

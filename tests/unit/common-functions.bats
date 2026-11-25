@@ -160,3 +160,16 @@ CTL
   run bash -c "set -euo pipefail; source '$ROOT/common/versions.sh'; source '$ROOT/common/common-functions.sh'; stage_mark_done '$T/st' a h; stage_is_current '$T/st' a h"
   [ "$status" -eq 0 ]
 }
+
+@test "parse_builder_args accepts --ref_sha and defaults it to empty" {
+  parse_builder_args --builddir=/tmp/b
+  [ -z "$REF_SHA" ]
+  parse_builder_args --builddir=/tmp/b --branch=main --ref_sha=0123456789abcdef0123456789abcdef01234567
+  [ "$BRANCH" = main ]
+  [ "$REF_SHA" = 0123456789abcdef0123456789abcdef01234567 ]
+}
+
+@test "parse_builder_args rejects a malformed --ref_sha" {
+  run parse_builder_args --builddir=/tmp/b --ref_sha=notasha
+  [ "$status" -eq 2 ]
+}

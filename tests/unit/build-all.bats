@@ -393,3 +393,39 @@ run_with_stage() {
     [ "$a" != "$b" ]
   done
 }
+
+@test "builder command lines carry the resolved sha, not just the branch name" {
+  run bash -c 'source "$1/build-all.sh"; parse_args --builddir="$2" --branch=main
+    pg_cmd 17 --get_sources=1; printf "%s\n" "${BUILD_CMD[@]}" >"$2/pg.cmd"
+    neon_cmd --get_sources=1; printf "%s\n" "${BUILD_CMD[@]}" >"$2/neon.cmd"
+    echo "$REF_SHA"' _ "$ROOT" "$T"
+  [ "$status" -eq 0 ]
+  sha="$(git -C "$FIX" rev-parse main)"
+  [ "$output" = "$sha" ]
+  grep -qx -- "--ref_sha=$sha" "$T/pg.cmd"
+  grep -qx -- "--ref_sha=$sha" "$T/neon.cmd"
+  grep -qx -- "--branch=main" "$T/pg.cmd"
+  grep -qx -- "--branch=main" "$T/neon.cmd"
+}
+
+@test "builder checks out the resolved sha when the branch moves after resolution" {
+  run bash -c 'source "$1/build-all.sh"; parse_args --builddir="$2" --branch=main
+    echo "$REF_SHA"' _ "$ROOT" "$T"
+  resolved="$output"
+  advance_fixture "$FIX" main
+  [ "$(git -C "$FIX" rev-parse main)" != "$resolved" ]
+  # the flags the builder receives, parsed and fed to its checkout
+  run bash -c 'source "$1/common/versions.sh"; source "$1/common/common-functions.sh"
+    parse_builder_args --builddir="$2" --repo="$3" --branch=main --ref_sha="$4"
+    checkout_neon "$2/src" "$REPO" "$BRANCH" "$REF_SHA" 2>/dev/null; echo "$NEON_SHA"' _ "$ROOT" "$T" "$FIX" "$resolved"
+  [ "$status" -eq 0 ]
+  [ "$output" = "$resolved" ]
+}
+
+@test "write-manifest records the ref name and the resolved sha" {
+  printf 'NEON_REF=main\nNEON_REF_SHA=abc123\n' >"$T/build-all.properties"
+  run "$WM" "$T"
+  [ "$status" -eq 0 ]
+  [ "$(jq -r .neon_ref "$T/build-manifest.json")" = main ]
+  [ "$(jq -r .neon_ref_sha "$T/build-manifest.json")" = abc123 ]
+}

@@ -99,3 +99,38 @@ teardown() { rm -rf "$T"; }
   [ "$sha" = "$side" ]
   [ "$(git -C "$NEON_SRC/vendor/postgres-v17" rev-parse HEAD)" = "$side" ]
 }
+
+@test "checkout_neon with a sha builds that commit even after the branch moved" {
+  old="$(git -C "$NEON_ORIGIN" rev-parse HEAD)"
+  echo x >"$NEON_ORIGIN/new"
+  git -C "$NEON_ORIGIN" add new
+  git -C "$NEON_ORIGIN" commit -q -m moved
+  [ "$(git -C "$NEON_ORIGIN" rev-parse HEAD)" != "$old" ]
+  checkout_neon "$T/src" "$NEON_ORIGIN" main "$old" 2>/dev/null
+  [ "$NEON_SHA" = "$old" ]
+  [ "$NEON_COUNT" = "$NEON_TOTAL" ]
+  # a second call on the existing checkout also stays on the sha
+  checkout_neon "$T/src" "$NEON_ORIGIN" main "$old" 2>/dev/null
+  [ "$NEON_SHA" = "$old" ]
+}
+
+@test "checkout_neon with a sha the origin lacks fails naming the sha" {
+  run checkout_neon "$T/src" "$NEON_ORIGIN" main 0123456789abcdef0123456789abcdef01234567
+  [ "$status" -ne 0 ]
+  [[ "$output" == *0123456789abcdef0123456789abcdef01234567* ]]
+}
+
+@test "checkout_neon falls back to the branch when the server refuses a sha fetch" {
+  git() {
+    if [[ "$*" == *"fetch -q origin $NEON_HEAD" ]]; then return 1; fi
+    command git "$@"
+  }
+  checkout_neon "$T/src" "$NEON_ORIGIN" main "$NEON_HEAD" 2>/dev/null
+  [ "$NEON_SHA" = "$NEON_HEAD" ]
+}
+
+@test "record_neon_ref stores both the branch name and the exact sha" {
+  record_neon_ref "$T/p.properties" release/x "$NEON_HEAD"
+  [ "$(prop_get "$T/p.properties" NEON_REF)" = release/x ]
+  [ "$(prop_get "$T/p.properties" NEON_SHA)" = "$NEON_HEAD" ]
+}

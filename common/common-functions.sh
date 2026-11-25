@@ -19,6 +19,8 @@ Usage: $0 --builddir=ABS_PATH [options]
   --builddir=DIR        absolute work directory (required)
   --repo=URL            neon git repository (default: ${NEON_REPO:-})
   --branch=REF          neon branch/tag/sha (default: ${NEON_BRANCH:-})
+  --ref_sha=SHA         exact commit to build (default: whatever --branch points to now);
+                        build-all.sh passes the sha it resolved --branch to
   --pg_major=N          postgres major, one of: ${PG_MAJORS:-}
   --install_deps=0|1    install build dependencies
   --get_sources=0|1     fetch sources and create tarball
@@ -28,9 +30,9 @@ Usage: $0 --builddir=ABS_PATH [options]
 USAGE
 }
 
-# Sets WORKDIR REPO BRANCH INSTALL SOURCE SDEB DEB PG_MAJOR.
+# Sets WORKDIR REPO BRANCH REF_SHA INSTALL SOURCE SDEB DEB PG_MAJOR.
 parse_builder_args() {
-  WORKDIR="" REPO="${NEON_REPO:-}" BRANCH="${NEON_BRANCH:-}"
+  WORKDIR="" REPO="${NEON_REPO:-}" BRANCH="${NEON_BRANCH:-}" REF_SHA=""
   INSTALL=0 SOURCE=0 SDEB=0 DEB=0 PG_MAJOR=""
   local arg
   for arg in "$@"; do
@@ -38,6 +40,7 @@ parse_builder_args() {
       --builddir=*) WORKDIR="${arg#*=}" ;;
       --repo=*) REPO="${arg#*=}" ;;
       --branch=*) BRANCH="${arg#*=}" ;;
+      --ref_sha=*) REF_SHA="${arg#*=}" ;;
       --install_deps=*) INSTALL="${arg#*=}" ;;
       --get_sources=*) SOURCE="${arg#*=}" ;;
       --build_src_deb=*) SDEB="${arg#*=}" ;;
@@ -53,6 +56,8 @@ parse_builder_args() {
 _validate_builder_args() {
   [[ -n "$WORKDIR" ]] || die "--builddir is required" 2
   [[ "$WORKDIR" == /* ]] || die "--builddir must be an absolute path: $WORKDIR" 2
+  [[ -z "$REF_SHA" || "$REF_SHA" =~ ^[0-9a-f]{40}$ ]] ||
+    die "--ref_sha must be a 40-hex commit sha (got $REF_SHA)" 2
   [[ -z "$PG_MAJOR" ]] && return 0
   local m
   for m in ${PG_MAJORS:-}; do
@@ -209,26 +214,50 @@ resolve_ref() {
   die "cannot resolve '$ref' in $repo (no such branch or tag; use a branch, tag or 40-hex sha)" 1
 }
 
-# checkout_neon SRCROOT REPO BRANCH -> exports NEON_SRC NEON_SHA NEON_COUNT
+# checkout_neon SRCROOT REPO BRANCH [SHA] -> exports NEON_SRC NEON_SHA NEON_COUNT
+# With SHA, exactly that commit is fetched and checked out (BRANCH is only a
+# fallback fetch if the server refuses a fetch by sha); without it, BRANCH.
 checkout_neon() {
-  local root="$1" repo="$2" branch="$3" src="$1/neon" cur
+  local root="$1" repo="$2" branch="$3" want="${4:-}" src="$1/neon" cur
   if [[ -d "$src/.git" ]]; then
     cur="$(git -C "$src" remote get-url origin 2>/dev/null || true)"
     [[ "$cur" == "$repo" ]] ||
       die "$src exists with origin '$cur', expected '$repo'; remove it or use another --builddir" 1
-    log_info "updating $src from $repo ($branch)"
-    git -C "$src" fetch -q origin "$branch" || die "git fetch of $branch from $repo failed" 1
+    log_info "updating $src from $repo (${want:-$branch})"
   else
     log_info "cloning $repo into $src"
     mkdir -p "$root"
     git clone -q "$repo" "$src" || die "git clone of $repo failed" 1
-    git -C "$src" fetch -q origin "$branch" || die "git fetch of $branch from $repo failed" 1
   fi
-  git -C "$src" checkout -q --detach FETCH_HEAD || die "cannot checkout $branch from $repo" 1
+  if [[ -n "$want" ]]; then
+    fetch_commit "$src" "$want" "$branch" "$repo"
+    git -C "$src" checkout -q --detach "$want" || die "cannot checkout $want from $repo" 1
+  else
+    git -C "$src" fetch -q origin "$branch" || die "git fetch of $branch from $repo failed" 1
+    git -C "$src" checkout -q --detach FETCH_HEAD || die "cannot checkout $branch from $repo" 1
+  fi
   NEON_SRC="$src"
   NEON_SHA="$(git -C "$src" rev-parse HEAD)"
+  [[ -z "$want" || "$NEON_SHA" == "$want" ]] || die "checked out $NEON_SHA, expected $want" 1
   NEON_COUNT="$(git -C "$src" rev-list --count HEAD)"
   export NEON_SRC NEON_SHA NEON_COUNT
+}
+
+# fetch_commit SRC SHA BRANCH REPO -> makes SHA available in SRC or dies.
+fetch_commit() {
+  local src="$1" want="$2" branch="$3" repo="$4"
+  git -C "$src" fetch -q origin "$want" 2>/dev/null && return 0
+  # Some servers refuse a fetch by sha; the commit may still be on the branch.
+  git -C "$src" fetch -q origin "$branch" 2>/dev/null || true
+  git -C "$src" cat-file -e "$want^{commit}" 2>/dev/null ||
+    die "commit $want is not available from $repo (fetch by sha failed; not on $branch)" 1
+}
+
+# record_neon_ref PROPS BRANCH SHA -> NEON_REF (name asked for) and NEON_SHA
+# (commit built) in the properties file.
+record_neon_ref() {
+  prop_set "$1" NEON_REF "$2"
+  prop_set "$1" NEON_SHA "$3"
 }
 
 # init_pg_submodule NEON_SRC PG_MAJOR PG_URL -> echoes the gitlink sha (logs on stderr)

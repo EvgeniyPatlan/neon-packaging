@@ -72,7 +72,7 @@ vendor_rust_deps() {
 
 get_sources() {
   local version stage tarball mtime
-  checkout_neon "$SRCROOT" "$REPO" "$BRANCH"
+  checkout_neon "$SRCROOT" "$REPO" "$BRANCH" "$REF_SHA"
   check_rust_version "$NEON_SRC" "$RUST_VERSION"
   version="$(neon_upstream_version "$NEON_COUNT")"
   stage="$SRCROOT/$PRODUCT-$version"
@@ -105,7 +105,7 @@ get_sources() {
   prop_set "$PROPS" PRODUCT "$PRODUCT"
   prop_set "$PROPS" VERSION "$version"
   prop_set "$PROPS" RELEASE "$DEB_RELEASE_NEON"
-  prop_set "$PROPS" NEON_SHA "$NEON_SHA"
+  record_neon_ref "$PROPS" "$BRANCH" "$NEON_SHA"
   prop_set "$PROPS" NEON_COUNT "$NEON_COUNT"
   prop_set "$PROPS" TARBALL "source_tarball/$(basename "$tarball")"
   prop_set "$PROPS" GIT_VERSION "$NEON_SHA"

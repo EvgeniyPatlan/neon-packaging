@@ -17,6 +17,7 @@ prop_or_empty() { prop_get "$1" "$2" 2>/dev/null || true; }
 meta="$builddir/build-all.properties"
 neon_repo="$(prop_or_empty "$meta" NEON_REPO)"
 neon_ref="$(prop_or_empty "$meta" NEON_REF)"
+neon_ref_sha="$(prop_or_empty "$meta" NEON_REF_SHA)"
 builder_image="$(prop_or_empty "$meta" BUILDER_IMAGE)"
 neon_sha="$(prop_or_empty "$builddir/neon.properties" NEON_SHA)"
 
@@ -53,12 +54,13 @@ done
 
 tmp="$(mktemp "$builddir/.manifest.XXXXXX")"
 jq -n \
-  --arg repo "$neon_repo" --arg ref "$neon_ref" --arg sha "$neon_sha" \
+  --arg repo "$neon_repo" --arg ref "$neon_ref" --arg refsha "$neon_ref_sha" --arg sha "$neon_sha" \
   --arg builder "$builder_image" --arg created "$(_timestamp)" \
   --argjson sub "$submodules" --argjson pkgs "$packages" --argjson imgs "$images" \
   '{
     neon_repo: (if $repo=="" then null else $repo end),
     neon_ref: (if $ref=="" then null else $ref end),
+    neon_ref_sha: (if $refsha=="" then null else $refsha end),
     neon_sha: (if $sha=="" then null else $sha end),
     pg_submodules: $sub,
     packages: $pkgs,

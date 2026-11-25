@@ -128,7 +128,9 @@ common/run-in-docker.sh "$IMG" "$B" -- \
 ```
 
 Builder flags (`common/common-functions.sh`): `--builddir` (required, absolute), `--repo`,
-`--branch`, `--pg_major` (postgres builder only), `--install_deps=0|1`, `--get_sources=0|1`,
+`--branch`, `--ref_sha` (optional 40-hex commit; when given, exactly that commit is built and
+`--branch` is only recorded, `build-all.sh` always passes the sha it resolved; by hand a branch
+name alone works), `--pg_major` (postgres builder only), `--install_deps=0|1`, `--get_sources=0|1`,
 `--build_src_deb=0|1`, `--build_deb=0|1`, `--help`. For the `neon` builder, set `PG_MAJORS` and use
 `/packaging/neon/neon_builder.sh`; it needs the `neon-postgresql-NN-dev` debs in `$B/repo`.
 `build-all.sh` adds the deps-image and `--network=none` handling on top of this; by hand, the
