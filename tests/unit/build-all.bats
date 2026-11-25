@@ -218,6 +218,48 @@ fake_dev_debs() {
   [ "$(jq -r '.images[0].file' "$m")" = images/storage.tar ]
 }
 
+@test "write-manifest lists .tar.zst images with the tag from NAME.tag" {
+  mkdir -p "$T/images"
+  touch "$T/images/neon_0.1.tar.zst"
+  printf 'p/neon:0.1\n' >"$T/images/neon_0.1.tag"
+  run "$WM" "$T"
+  [ "$status" -eq 0 ]
+  m="$T/build-manifest.json"
+  [ "$(jq -r '.images[0].name' "$m")" = neon_0.1 ]
+  [ "$(jq -r '.images[0].tag' "$m")" = p/neon:0.1 ]
+  [ "$(jq -r '.images[0].file' "$m")" = images/neon_0.1.tar.zst ]
+}
+
+@test "images stage hash covers the Dockerfiles, build-all.sh and common/*.sh" {
+  run bash -c 'source "$1/build-all.sh"; stage_files images' _ "$ROOT"
+  [ "$status" -eq 0 ]
+  for p in docker/storage docker/compute build-all.sh common; do
+    [[ " $output " == *" $p "* ]]
+  done
+}
+
+@test "images stage hash changes when a consumed deb changes" {
+  local nn
+  mkdir -p "$T/repo"
+  printf 'VERSION=0.1\n' >"$T/neon.properties"
+  for nn in 14 15 16 17; do
+    printf 'VERSION=%s.1+neon1\n' "$nn" >"$T/neon-postgresql-$nn.properties"
+    for p in neon-postgresql-$nn neon-postgresql-$nn-neon neon-postgresql-$nn-walredo; do
+      v="${nn}.1+neon1"; [[ $p == *-neon || $p == *-walredo ]] && v=0.1
+      echo a >"$T/repo/${p}_${v}-1.trixie_amd64.deb"
+    done
+  done
+  echo a >"$T/repo/neon-storage_0.1-1.trixie_amd64.deb"
+  echo a >"$T/repo/neon-compute-tools_0.1-1.trixie_amd64.deb"
+  h1="$("$BA" --builddir="$T" --hash_of=images)"
+  echo changed >"$T/repo/neon-storage_0.1-1.trixie_amd64.deb"
+  h2="$("$BA" --builddir="$T" --hash_of=images)"
+  [ "$h1" != "$h2" ]
+  rm "$T/repo/neon-compute-tools_0.1-1.trixie_amd64.deb"
+  h3="$("$BA" --builddir="$T" --hash_of=images)"
+  [ "$h2" != "$h3" ]
+}
+
 # Runs main with stage_postgres replaced by the given body (no docker needed:
 # a failing stage dies before the manifest step).
 run_with_stage() {

@@ -39,9 +39,9 @@ for f in "$builddir"/deb/*.deb; do
     '. + [{name:$n, version:$v, file:$f, sha256:$s}]' <<<"$packages")"
 done
 
-# images/NAME.tar[.gz]; the tag is read from optional images/NAME.tag.
+# images/NAME.tar[.gz|.zst]; the tag is read from optional images/NAME.tag.
 images='[]'
-for f in "$builddir"/images/*.tar "$builddir"/images/*.tar.gz; do
+for f in "$builddir"/images/*.tar "$builddir"/images/*.tar.gz "$builddir"/images/*.tar.zst; do
   [[ -f "$f" ]] || continue
   base="${f##*/}"
   name="${base%%.tar*}"

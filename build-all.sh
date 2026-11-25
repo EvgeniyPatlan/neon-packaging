@@ -31,7 +31,7 @@ stage_files() {
     builder-image) echo docker/builder/Dockerfile ;;
     postgres) echo postgres build-all.sh common/common-functions.sh common/run-in-docker.sh ;;
     neon) echo neon build-all.sh common/common-functions.sh common/run-in-docker.sh ;;
-    images) echo docker/storage docker/compute ;;
+    images) echo docker/storage docker/compute build-all.sh common ;;
     test-l1) echo tests/level1-packages.sh tests/level1.d ;;
     test-l2) echo tests/level2-stack.sh ;;
     test-l3) echo tests/level3-images.sh ;;
@@ -131,6 +131,7 @@ effective_majors() {
 stage_consumes() {
   case "$1" in
     neon) pg_dev_debs ;;
+    images) image_debs ;;
     *) ;;
   esac
 }
@@ -326,8 +327,80 @@ stage_neon() {
   collect_debs neon "$version" "$DEB_RELEASE_NEON" "${pkgs[@]}"
 }
 
+# --- images -----------------------------------------------------------
+
+# image_debs -> echoes the repo/ debs the images are built from (the literal
+# expected name when missing, so building them later changes the hash).
+image_debs() {
+  local nn pv nv names=() n f name ver rel
+  nv="$(prop_get "$BUILDDIR/neon.properties" VERSION 2>/dev/null || echo missing)"
+  for n in neon-storage neon-compute-tools; do names+=("$n:$nv:$DEB_RELEASE_NEON"); done
+  for nn in $EFFECTIVE_MAJORS; do
+    pv="$(prop_get "$BUILDDIR/neon-postgresql-$nn.properties" VERSION 2>/dev/null || echo missing)"
+    names+=("neon-postgresql-$nn:$pv:$DEB_RELEASE_PG"
+      "neon-postgresql-$nn-neon:$nv:$DEB_RELEASE_NEON"
+      "neon-postgresql-$nn-walredo:$nv:$DEB_RELEASE_NEON")
+  done
+  shopt -s nullglob
+  for n in "${names[@]}"; do
+    IFS=: read -r name ver rel <<<"$n"
+    f=("$BUILDDIR/repo/${name}_${ver}-${rel}."*.deb)
+    if ((${#f[@]} > 0)); then printf '%s\n' "${f[-1]}"; else printf 'missing:%s_%s\n' "$name" "$ver"; fi
+  done
+  shopt -u nullglob
+}
+
+# save_image TAG NAME BUILDER -> images/NAME.tar.zst and images/NAME.tag.
+# zstd is not required on the host: it runs in the builder image, and the
+# output is written by the host shell so it belongs to the host user.
+save_image() {
+  local tag="$1" name="$2" builder="$3" out="$BUILDDIR/images"
+  docker save "$tag" | docker run --rm -i "$builder" zstd -T0 -q >"$out/$name.tar.zst.part"
+  mv "$out/$name.tar.zst.part" "$out/$name.tar.zst"
+  printf '%s\n' "$tag" >"$out/$name.tag"
+  add_output "$out/$name.tar.zst"
+  add_output "$out/$name.tag"
+}
+
+# build_image TAG CTX DOCKERFILE [BUILD_ARG...]
+build_image() {
+  local tag="$1" ctx="$2" dockerfile="$3"
+  shift 3
+  local args=() a
+  for a in "$@"; do args+=(--build-arg "$a"); done
+  log_info "building image $tag"
+  DOCKER_BUILDKIT=1 docker build "${args[@]}" -t "$tag" -f "$ctx/$dockerfile" "$ctx"
+}
+
+stage_images() {
+  local builder dev version nn tag ctx
+  builder="$(require_builder_image)"
+  while IFS= read -r dev; do
+    [[ "$dev" != missing:* ]] ||
+      die "images: ${dev#missing:} not in $BUILDDIR/repo; run the postgres and neon stages"
+  done < <(image_debs)
+  version="$(prop_get "$BUILDDIR/neon.properties" VERSION)"
+  version="${version#1:}"
+  mkdir -p "$BUILDDIR/images"
+  # Context under BUILDDIR (not /tmp): hard links to repo/ keep it cheap.
+  # The EXIT trap fires after this function returns, so it needs a global.
+  IMAGES_CTX="$(mktemp -d "$BUILDDIR/.images-ctx.XXXXXX")"
+  trap 'rm -rf "$IMAGES_CTX"' EXIT
+  ctx="$IMAGES_CTX"
+  cp -al "$BUILDDIR/repo" "$ctx/repo" 2>/dev/null || cp -a "$BUILDDIR/repo" "$ctx/repo"
+  cp "$ROOT/docker/storage/Dockerfile" "$ctx/Dockerfile.storage"
+  cp "$ROOT/docker/compute/Dockerfile" "$ctx/Dockerfile.compute"
+  tag="$IMAGE_PREFIX/neon:$version"
+  build_image "$tag" "$ctx" Dockerfile.storage "DEBIAN_SLIM_IMAGE=$DEBIAN_SLIM_IMAGE" "PG_MAJORS=$EFFECTIVE_MAJORS"
+  save_image "$tag" "neon_$version" "$builder"
+  for nn in $EFFECTIVE_MAJORS; do
+    tag="$IMAGE_PREFIX/compute-node-v$nn:$version"
+    build_image "$tag" "$ctx" Dockerfile.compute "DEBIAN_SLIM_IMAGE=$DEBIAN_SLIM_IMAGE" "PG_MAJOR=$nn"
+    save_image "$tag" "compute-node-v${nn}_$version" "$builder"
+  done
+}
+
 stub() { log_info "stage $1: not implemented"; }
-stage_images() { stub images; }
 stage_test_l1() { stub test-l1; }
 stage_test_l2() { stub test-l2; }
 stage_test_l3() { stub test-l3; }
