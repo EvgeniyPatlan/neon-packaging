@@ -192,3 +192,53 @@ CTL
   [ "$status" -eq 0 ]
   [ -e "$T/repo/x_1_amd64.deb" ]
 }
+
+@test "versions.sh pins the extension release and yq" {
+  [ "$DEB_RELEASE_EXT" = 1 ]
+  [ "$YQ_VERSION" = v4.44.3 ]
+  [[ "$YQ_SHA256" =~ ^[0-9a-f]{64}$ ]]
+  YQ_VERSION=v9 bash -c "source '$ROOT/common/versions.sh'; [ \"\$YQ_VERSION\" = v9 ]"
+}
+
+@test "builder and tools Dockerfiles install yq verified by sha256" {
+  local f
+  for f in docker/builder/Dockerfile docker/tools/Dockerfile; do
+    grep -q '^ARG YQ_VERSION' "$ROOT/$f"
+    grep -q '^ARG YQ_SHA256' "$ROOT/$f"
+    grep -q 'sha256sum -c' "$ROOT/$f"
+    grep -q '/usr/local/bin/yq' "$ROOT/$f"
+  done
+}
+
+@test "Makefile passes the yq pins from versions.sh to the tools image" {
+  grep -q -- '--build-arg YQ_VERSION' "$ROOT/Makefile"
+  grep -q -- '--build-arg YQ_SHA256' "$ROOT/Makefile"
+  grep -q 'common/versions.sh' "$ROOT/Makefile"
+}
+
+@test "build_builder_image passes the yq build args" {
+  docker() { printf '%s\n' "$*" >"$T/docker.args"; }
+  build_builder_image
+  grep -q -- "--build-arg YQ_VERSION=$YQ_VERSION" "$T/docker.args"
+  grep -q -- "--build-arg YQ_SHA256=$YQ_SHA256" "$T/docker.args"
+}
+
+@test "parse_builder_args accepts --name and defaults EXT_NAME to empty" {
+  parse_builder_args --builddir=/b
+  [ -z "$EXT_NAME" ]
+  parse_builder_args --builddir=/b --name=pg_cron
+  [ "$EXT_NAME" = pg_cron ]
+}
+
+@test "parse_builder_args rejects a malformed --name" {
+  local n
+  for n in 'bad name' 'Upper' '-lead' '_lead' 'a/b' ''; do
+    run parse_builder_args --builddir=/b "--name=$n"
+    [ "$status" -eq 2 ]
+  done
+}
+
+@test "builder_usage documents --name" {
+  run builder_usage
+  [[ "$output" == *--name=* ]]
+}

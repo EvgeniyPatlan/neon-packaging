@@ -29,4 +29,13 @@ RUN test -n "${RUST_VERSION}" \
  && rm -f rustup-init rustup-init.sha256 \
  && chmod -R a+rX /opt/rust /opt/cargo
 
+# yq is verified against the sha256 pinned in versions.sh.
+ARG YQ_VERSION
+ARG YQ_SHA256
+RUN test -n "${YQ_VERSION}" && test -n "${YQ_SHA256}" \
+ && curl -fsSL -o /usr/local/bin/yq \
+      "https://github.com/mikefarah/yq/releases/download/${YQ_VERSION}/yq_linux_amd64" \
+ && echo "${YQ_SHA256}  /usr/local/bin/yq" | sha256sum -c - \
+ && chmod 0755 /usr/local/bin/yq
+
 WORKDIR /build

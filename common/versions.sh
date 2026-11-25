@@ -7,10 +7,17 @@
 : "${IMAGE_PREFIX:=neon-packaging}"
 : "${DEB_RELEASE_NEON:=1}"
 : "${DEB_RELEASE_PG:=1}"
+: "${DEB_RELEASE_EXT:=1}"
 : "${MAINTAINER:=Evgeniy Patlan <evgeniy.patlan@percona.com>}"
 
 : "${PG_MAJORS:=14 15 16 17}"
 : "${RUST_VERSION:=1.88.0}"
+
+# mikefarah/yq, used inside the builder and tools images only. YQ_SHA256 is
+# the SHA-256 of yq_linux_amd64 from the release's `checksums` file (column
+# order given by `checksums_hashes_order`).
+: "${YQ_VERSION:=v4.44.3}"
+: "${YQ_SHA256:=a2c097180dd884a8d50c956ee16a9cec070f30a7947cf4ebf87d5f36213e9ed7}"
 : "${PG_SUBMODULE_URL:=https://github.com/neondatabase/postgres.git}"
 
 # Base images pinned by manifest-list digest (resolved 2026-11-25).
@@ -24,6 +31,6 @@
 : "${L3_MC_IMAGE:=bitnamilegacy/minio-client@sha256:00dcc4e58ada0df45bb7d9ee435af98295f96c27c3c68292ce78ec700a87b511}"
 : "${L3_POSTGRES_IMAGE:=postgres@sha256:aaa10f7ba7328b4a221a6c3184d83eef885bd16bf1f6de864757863156b0a4d1}"
 
-export NEON_REPO NEON_BRANCH IMAGE_PREFIX DEB_RELEASE_NEON DEB_RELEASE_PG MAINTAINER
-export PG_MAJORS RUST_VERSION PG_SUBMODULE_URL DEBIAN_IMAGE DEBIAN_SLIM_IMAGE
+export NEON_REPO NEON_BRANCH IMAGE_PREFIX DEB_RELEASE_NEON DEB_RELEASE_PG DEB_RELEASE_EXT MAINTAINER
+export PG_MAJORS RUST_VERSION YQ_VERSION YQ_SHA256 PG_SUBMODULE_URL DEBIAN_IMAGE DEBIAN_SLIM_IMAGE
 export L3_MINIO_IMAGE L3_MC_IMAGE L3_POSTGRES_IMAGE

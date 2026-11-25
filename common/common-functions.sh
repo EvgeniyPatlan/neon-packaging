@@ -26,14 +26,16 @@ Usage: $0 --builddir=ABS_PATH [options]
   --get_sources=0|1     fetch sources and create tarball
   --build_src_deb=0|1   build source package
   --build_deb=0|1       build binary packages
+  --name=EXT            extension name (extension builder only; [a-z0-9][a-z0-9_-]*)
   --help                show this help
 USAGE
 }
 
-# Sets WORKDIR REPO BRANCH REF_SHA INSTALL SOURCE SDEB DEB PG_MAJOR.
+# Sets WORKDIR REPO BRANCH REF_SHA INSTALL SOURCE SDEB DEB PG_MAJOR EXT_NAME.
+# EXT_NAME is empty unless --name is given; the postgres and neon builders ignore it.
 parse_builder_args() {
   WORKDIR="" REPO="${NEON_REPO:-}" BRANCH="${NEON_BRANCH:-}" REF_SHA=""
-  INSTALL=0 SOURCE=0 SDEB=0 DEB=0 PG_MAJOR=""
+  INSTALL=0 SOURCE=0 SDEB=0 DEB=0 PG_MAJOR="" EXT_NAME=""
   local arg
   for arg in "$@"; do
     case "$arg" in
@@ -46,6 +48,11 @@ parse_builder_args() {
       --build_src_deb=*) SDEB="${arg#*=}" ;;
       --build_deb=*) DEB="${arg#*=}" ;;
       --pg_major=*) PG_MAJOR="${arg#*=}" ;;
+      --name=*)
+        EXT_NAME="${arg#*=}"
+        [[ "$EXT_NAME" =~ ^[a-z0-9][a-z0-9_-]*$ ]] ||
+          die "--name must match ^[a-z0-9][a-z0-9_-]*\$ (got $EXT_NAME)" 2
+        ;;
       --help) builder_usage; exit 0 ;;
       *) die "unknown option: $arg" 2 ;;
     esac
@@ -197,13 +204,15 @@ builder_image_tag() {
 }
 
 # Builds the builder image if it does not exist yet. Needs RUST_VERSION and
-# DEBIAN_IMAGE (versions.sh). Echoes nothing; docker output goes to stdout.
+# DEBIAN_IMAGE, YQ_VERSION and YQ_SHA256 (versions.sh). Echoes nothing; docker output goes to stdout.
 build_builder_image() {
   local root image
   root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
   image="$(builder_image_tag)"
   docker build --build-arg "RUST_VERSION=$RUST_VERSION" \
     --build-arg "DEBIAN_IMAGE=$DEBIAN_IMAGE" \
+    --build-arg "YQ_VERSION=$YQ_VERSION" \
+    --build-arg "YQ_SHA256=$YQ_SHA256" \
     -t "$image" "$root/docker/builder"
 }
 

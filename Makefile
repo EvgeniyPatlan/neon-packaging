@@ -3,6 +3,10 @@ REPO_DIR := $(patsubst %/,%,$(dir $(abspath $(lastword $(MAKEFILE_LIST)))))
 TOOLS_IMAGE := neon-packaging-tools:latest
 DOCKER_SOCK := /var/run/docker.sock
 TMP_DIR := $(REPO_DIR)/build/tmp
+# yq pins come from versions.sh. Passing them as build args means docker
+# rebuilds the yq layer (and so the tools image) whenever a pin changes.
+YQ_VERSION := $(shell bash -c '. "$(REPO_DIR)/common/versions.sh"; printf %s "$$YQ_VERSION"')
+YQ_SHA256 := $(shell bash -c '. "$(REPO_DIR)/common/versions.sh"; printf %s "$$YQ_SHA256"')
 
 # Repo is mounted at its identical host path so integration tests can hand
 # host-valid paths to the host Docker daemon via the mounted socket.
@@ -20,7 +24,7 @@ endef
 .PHONY: tools-image lint test test-integration
 
 tools-image:
-	docker build -t $(TOOLS_IMAGE) -f docker/tools/Dockerfile docker/tools
+	docker build --build-arg YQ_VERSION=$(YQ_VERSION) --build-arg YQ_SHA256=$(YQ_SHA256) -t $(TOOLS_IMAGE) -f docker/tools/Dockerfile docker/tools
 
 lint: tools-image
 	$(IN_TOOLS) bash -c 'find . -name "*.sh" -not -path "./build/*" -not -path "./.git/*" -not -path "./.superpowers/*" -print0 | xargs -0 -r shellcheck'
