@@ -30,7 +30,7 @@ stage_files() {
   case "$1" in
     builder-image) echo docker/builder/Dockerfile ;;
     postgres) echo postgres build-all.sh common/common-functions.sh common/run-in-docker.sh ;;
-    neon) echo neon ;;
+    neon) echo neon build-all.sh common/common-functions.sh common/run-in-docker.sh ;;
     images) echo docker/storage docker/compute ;;
     test-l1) echo tests/level1-packages.sh tests/level1.d ;;
     test-l2) echo tests/level2-stack.sh ;;
@@ -108,25 +108,40 @@ validate_selection() {
   effective_majors
 }
 
-# Sets EFFECTIVE_MAJORS (space separated, sorted). The neon stage always needs
-# PG 17 (walproposer-lib), so 17 is added when neon is selected.
+# Sets EFFECTIVE_MAJORS (space separated, sorted). The neon stage needs every
+# supported major (postgres_ffi compiles against v14..v17 headers and
+# neon-storage depends on all walredo packages), so selecting neon selects
+# all of PG_MAJORS.
 effective_majors() {
   local majors
   read -r -a majors <<<"${PG_SEL//,/ }"
-  if contains neon "${SELECTED[@]}" && ! contains 17 "${majors[@]}"; then
-    log_info "neon stage selected: adding postgres 17 to pg_majors (walproposer-lib)"
-    majors+=(17)
+  if contains neon "${SELECTED[@]}"; then
+    # shellcheck disable=SC2206  # PG_MAJORS is a space-separated list
+    local all=($PG_MAJORS)
+    if [[ "$(printf '%s\n' "${majors[@]}" | sort -un)" != "$(printf '%s\n' "${all[@]}" | sort -un)" ]]; then
+      log_info "neon stage selected: building all pg_majors ($PG_MAJORS); postgres_ffi needs every major"
+    fi
+    majors=("${all[@]}")
   fi
   EFFECTIVE_MAJORS="$(printf '%s\n' "${majors[@]}" | sort -un | tr '\n' ' ')"
   EFFECTIVE_MAJORS="${EFFECTIVE_MAJORS% }"
 }
 
+# Build outputs of earlier stages that a stage consumes (hashed by content).
+stage_consumes() {
+  case "$1" in
+    neon) pg_dev_debs ;;
+    *) ;;
+  esac
+}
+
 stage_hash() {
-  local files paths
+  local files paths consumed
   read -r -a paths <<<"$(stage_files "$1")"
   mapfile -t files < <(expand_paths "${paths[@]}")
+  mapfile -t consumed < <(stage_consumes "$1")
   inputs_hash "repo=$REPO" "branch=$BRANCH" "pg_majors=$EFFECTIVE_MAJORS" \
-    "$ROOT/common/versions.sh" "${files[@]}"
+    "$ROOT/common/versions.sh" "${files[@]}" "${consumed[@]}"
 }
 
 # --- stages -----------------------------------------------------------
@@ -146,17 +161,86 @@ stage_builder_image() {
   fi
 }
 
-# --- postgres ---------------------------------------------------------
-# Per major: (1) networked container fetches sources and builds the source
-# package; (2) a kept container installs its Build-Depends and is committed
-# as a deps image (reused while control + builder image are unchanged);
-# (3) the binary build runs from that image with --network=none.
+# --- three-container build -------------------------------------------
+# Shared by the postgres and neon stages: (1) a networked container fetches
+# sources and builds the source package; (2) a kept container installs the
+# Build-Depends and is committed as a deps image (reused while its tag, which
+# hashes the inputs, is unchanged); (3) the binary build runs from that image
+# with --network=none.
+#
+# The deps container gets a name unique to this build dir and process, so
+# concurrent jobs never collide, and only that container is ever removed.
 
-# pg_cmd NN FLAG... -> sets PG_CMD to the in-container builder invocation
+# deps_container_prefix -> echoes the deps container name prefix for BUILDDIR
+deps_container_prefix() {
+  local h
+  h="$(inputs_hash "builddir=$BUILDDIR")"
+  printf 'neon-pkg-deps-%s-' "${h:0:10}"
+}
+
+# three_container_build LABEL BUILDER DEPS_TAG CMDFN [CMDFN_ARG...]
+# CMDFN is called as `CMDFN CMDFN_ARG... FLAG...` and must set BUILD_CMD to
+# the in-container builder invocation.
+three_container_build() {
+  local label="$1" builder="$2" tag="$3" cmdfn="$4"
+  shift 4
+  log_info "$label: sources and source package"
+  "$cmdfn" "$@" --install_deps=1 --get_sources=1 --build_src_deb=1
+  "$ROOT/common/run-in-docker.sh" "$builder" "$BUILDDIR" -- "${BUILD_CMD[@]}"
+  ensure_deps_image "$label" "$builder" "$tag" "$cmdfn" "$@"
+  log_info "$label: binary packages (no network)"
+  "$cmdfn" "$@" --build_deb=1
+  "$ROOT/common/run-in-docker.sh" --network=none "$tag" "$BUILDDIR" -- "${BUILD_CMD[@]}"
+}
+
+# ensure_deps_image LABEL BUILDER TAG CMDFN [CMDFN_ARG...]
+ensure_deps_image() {
+  local label="$1" builder="$2" tag="$3" cmdfn="$4" name
+  shift 4
+  if docker image inspect "$tag" >/dev/null 2>&1; then
+    log_info "$label: reusing deps image $tag"
+    return 0
+  fi
+  name="$(deps_container_prefix)${label//[^a-zA-Z0-9_.-]/_}-$$"
+  (
+    trap 'docker rm -f "$name" >/dev/null 2>&1 || true' EXIT
+    "$cmdfn" "$@" --install_deps=1
+    "$ROOT/common/run-in-docker.sh" --keep --name="$name" "$builder" "$BUILDDIR" -- "${BUILD_CMD[@]}"
+    docker commit "$name" "$tag" >/dev/null
+    log_info "$label: committed deps image $tag"
+  )
+}
+
+require_builder_image() {
+  local builder
+  builder="$(builder_image_tag)"
+  docker image inspect "$builder" >/dev/null 2>&1 ||
+    die "builder image $builder missing; run the builder-image stage"
+  printf '%s\n' "$builder"
+}
+
+# collect_debs LABEL VERSION RELEASE PKG... -> add_output for every
+# PKG[-dbgsym]_VERSION-RELEASE.*.deb in $BUILDDIR/deb; dies if a PKG is missing
+collect_debs() {
+  local label="$1" version="$2" release="$3" pkg f debs
+  shift 3
+  shopt -s nullglob
+  for pkg in "$@"; do
+    debs=("$BUILDDIR/deb/${pkg}_${version}-${release}."*.deb)
+    ((${#debs[@]} > 0)) || die "$label: no $pkg package for $version in $BUILDDIR/deb"
+    debs+=("$BUILDDIR/deb/${pkg}-dbgsym_${version}-${release}."*.deb)
+    for f in "${debs[@]}"; do add_output "$f"; done
+  done
+  shopt -u nullglob
+}
+
+# --- postgres ---------------------------------------------------------
+
+# pg_cmd NN FLAG... -> sets BUILD_CMD to the in-container builder invocation
 pg_cmd() {
   local nn="$1"
   shift
-  PG_CMD=(env "PG_SUBMODULE_URL=$PG_SUBMODULE_URL" "DEB_RELEASE_PG=$DEB_RELEASE_PG"
+  BUILD_CMD=(env "PG_SUBMODULE_URL=$PG_SUBMODULE_URL" "DEB_RELEASE_PG=$DEB_RELEASE_PG"
     "MAINTAINER=$MAINTAINER" "RUST_VERSION=$RUST_VERSION"
     /packaging/postgres/postgres_builder.sh --builddir=/build "--repo=$REPO"
     "--branch=$BRANCH" "--pg_major=$nn" "$@")
@@ -172,53 +256,77 @@ pg_deps_tag() {
   printf 'neon-deps:pg-%s-%s\n' "$nn" "${hash:0:12}"
 }
 
-# pg_ensure_deps_image NN BUILDER_IMAGE TAG
-pg_ensure_deps_image() {
-  local nn="$1" builder="$2" tag="$3" name="pgdeps-$1"
-  if docker image inspect "$tag" >/dev/null 2>&1; then
-    log_info "postgres $nn: reusing deps image $tag"
-    return 0
-  fi
-  docker rm -f "$name" >/dev/null 2>&1 || true
-  (
-    trap 'docker rm -f "$name" >/dev/null 2>&1 || true' EXIT
-    pg_cmd "$nn" --install_deps=1
-    "$ROOT/common/run-in-docker.sh" --keep --name="$name" "$builder" "$BUILDDIR" -- "${PG_CMD[@]}"
-    docker commit "$name" "$tag" >/dev/null
-    log_info "postgres $nn: committed deps image $tag"
-  )
-}
-
-pg_build_major() {
-  local nn="$1" builder="$2" tag version debs=() f
-  log_info "postgres $nn: sources and source package"
-  pg_cmd "$nn" --install_deps=1 --get_sources=1 --build_src_deb=1
-  "$ROOT/common/run-in-docker.sh" "$builder" "$BUILDDIR" -- "${PG_CMD[@]}"
-  tag="$(pg_deps_tag "$nn" "$builder")"
-  pg_ensure_deps_image "$nn" "$builder" "$tag"
-  log_info "postgres $nn: binary packages (no network)"
-  pg_cmd "$nn" --build_deb=1
-  "$ROOT/common/run-in-docker.sh" --network=none "$tag" "$BUILDDIR" -- "${PG_CMD[@]}"
-  version="$(prop_get "$BUILDDIR/neon-postgresql-$nn.properties" VERSION)"
-  shopt -s nullglob
-  debs=("$BUILDDIR/deb/neon-postgresql-$nn"{,-*}"_${version}-${DEB_RELEASE_PG}."*.deb)
-  shopt -u nullglob
-  ((${#debs[@]} > 0)) || die "postgres $nn: no packages for $version in $BUILDDIR/deb"
-  for f in "${debs[@]}"; do add_output "$f"; done
-}
-
 stage_postgres() {
-  local builder nn
-  builder="$(builder_image_tag)"
-  docker image inspect "$builder" >/dev/null 2>&1 ||
-    die "builder image $builder missing; run the builder-image stage"
+  local builder nn version
+  builder="$(require_builder_image)"
   for nn in $EFFECTIVE_MAJORS; do
-    pg_build_major "$nn" "$builder"
+    three_container_build "postgres $nn" "$builder" "$(pg_deps_tag "$nn" "$builder")" pg_cmd "$nn"
+    version="$(prop_get "$BUILDDIR/neon-postgresql-$nn.properties" VERSION)"
+    collect_debs "postgres $nn" "$version" "$DEB_RELEASE_PG" \
+      "neon-postgresql-$nn" "neon-postgresql-$nn-dev"
   done
 }
 
+# --- neon -------------------------------------------------------------
+
+# pg_dev_debs -> echoes the neon-postgresql-NN-dev debs in repo/ that the neon
+# stage builds against (one per effective major; the literal expected name
+# when it is missing, so a later postgres build changes the hash).
+pg_dev_debs() {
+  local nn version f
+  shopt -s nullglob
+  for nn in $EFFECTIVE_MAJORS; do
+    version="$(prop_get "$BUILDDIR/neon-postgresql-$nn.properties" VERSION 2>/dev/null || echo missing)"
+    f=("$BUILDDIR/repo/neon-postgresql-$nn-dev_${version}-${DEB_RELEASE_PG}."*.deb)
+    if ((${#f[@]} > 0)); then
+      printf '%s\n' "${f[-1]}"
+    else
+      printf 'missing:neon-postgresql-%s-dev_%s\n' "$nn" "$version"
+    fi
+  done
+  shopt -u nullglob
+}
+
+# neon_cmd FLAG... -> sets BUILD_CMD to the in-container builder invocation
+neon_cmd() {
+  BUILD_CMD=(env "PG_MAJORS=$EFFECTIVE_MAJORS" "DEB_RELEASE_NEON=$DEB_RELEASE_NEON"
+    "MAINTAINER=$MAINTAINER" "RUST_VERSION=$RUST_VERSION"
+    /packaging/neon/neon_builder.sh --builddir=/build "--repo=$REPO"
+    "--branch=$BRANCH" "$@")
+}
+
+# neon_deps_tag BUILDER_IMAGE -> echoes neon-deps:neon-<hash>; the hash covers
+# the rendered control file, the builder image and the -dev debs installed.
+neon_deps_tag() {
+  local builder="$1" tmp hash devs
+  tmp="$(mktemp -d)"
+  # shellcheck source=neon/neon-debian.sh
+  source "$ROOT/neon/neon-debian.sh"
+  # shellcheck disable=SC2086  # EFFECTIVE_MAJORS is a space-separated list
+  render_neon_debian "$ROOT/neon/debian" "$tmp" "$MAINTAINER" $EFFECTIVE_MAJORS
+  mapfile -t devs < <(pg_dev_debs)
+  hash="$(inputs_hash "$tmp/control" "$builder" "${devs[@]}")"
+  rm -rf "$tmp"
+  printf 'neon-deps:neon-%s\n' "${hash:0:12}"
+}
+
+stage_neon() {
+  local builder dev version nn pkgs
+  builder="$(require_builder_image)"
+  while IFS= read -r dev; do
+    [[ "$dev" != missing:* ]] ||
+      die "neon: ${dev#missing:} not in $BUILDDIR/repo; run the postgres stage for: $EFFECTIVE_MAJORS"
+  done < <(pg_dev_debs)
+  three_container_build neon "$builder" "$(neon_deps_tag "$builder")" neon_cmd
+  version="$(prop_get "$BUILDDIR/neon.properties" VERSION)"
+  pkgs=(neon-storage neon-compute-tools neon-local-tools)
+  for nn in $EFFECTIVE_MAJORS; do
+    pkgs+=("neon-postgresql-$nn-neon" "neon-postgresql-$nn-walredo")
+  done
+  collect_debs neon "$version" "$DEB_RELEASE_NEON" "${pkgs[@]}"
+}
+
 stub() { log_info "stage $1: not implemented"; }
-stage_neon() { stub neon; }
 stage_images() { stub images; }
 stage_test_l1() { stub test-l1; }
 stage_test_l2() { stub test-l2; }

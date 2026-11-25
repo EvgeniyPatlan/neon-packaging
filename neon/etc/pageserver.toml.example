@@ -1,0 +1,13 @@
+# Example pageserver configuration. For an instance N copy this file and
+# identity.toml.example into /var/lib/neon/pageserver/N/ as pageserver.toml
+# and identity.toml, then: systemctl enable --now neon-pageserver@N
+pg_distrib_dir = '/opt/neon'
+listen_pg_addr = '127.0.0.1:64000'
+listen_http_addr = '127.0.0.1:9898'
+broker_endpoint = 'http://127.0.0.1:50051'
+control_plane_api = 'http://127.0.0.1:1234/upcall/v1/'
+availability_zone = 'local'
+
+# Without remote_storage the pageserver keeps layers only on local disk.
+#[remote_storage]
+#local_path = '/var/lib/neon/remote_storage'

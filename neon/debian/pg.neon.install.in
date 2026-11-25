@@ -1,0 +1,9 @@
+opt/neon/v@PG_MAJOR@/lib/postgresql/neon.so
+opt/neon/v@PG_MAJOR@/lib/postgresql/neon_utils.so
+opt/neon/v@PG_MAJOR@/lib/postgresql/neon_test_utils.so
+opt/neon/v@PG_MAJOR@/share/postgresql/extension/neon.control
+opt/neon/v@PG_MAJOR@/share/postgresql/extension/neon--*.sql
+opt/neon/v@PG_MAJOR@/share/postgresql/extension/neon_utils.control
+opt/neon/v@PG_MAJOR@/share/postgresql/extension/neon_utils--*.sql
+opt/neon/v@PG_MAJOR@/share/postgresql/extension/neon_test_utils.control
+opt/neon/v@PG_MAJOR@/share/postgresql/extension/neon_test_utils--*.sql

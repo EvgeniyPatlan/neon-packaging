@@ -1,0 +1,18 @@
+[Unit]
+Description=Neon safekeeper %i
+Documentation=https://github.com/neondatabase/neon
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=neon
+Group=neon
+EnvironmentFile=/etc/neon/safekeeper-%i.env
+ExecStart=/opt/neon/bin/safekeeper -D /var/lib/neon/safekeeper/%i $SAFEKEEPER_ARGS
+Restart=on-failure
+RestartSec=5
+LimitNOFILE=65536
+
+[Install]
+WantedBy=multi-user.target

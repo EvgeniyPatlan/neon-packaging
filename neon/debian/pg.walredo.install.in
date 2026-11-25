@@ -1,0 +1,3 @@
+opt/neon/v@PG_MAJOR@/lib/postgresql/neon_walredo.so
+opt/neon/v@PG_MAJOR@/lib/postgresql/neon_rmgr.so
+opt/neon/v@PG_MAJOR@/share/postgresql/extension/neon_rmgr.control

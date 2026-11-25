@@ -1,0 +1,10 @@
+opt/neon/bin/pageserver
+opt/neon/bin/safekeeper
+opt/neon/bin/storage_broker
+opt/neon/bin/storage_controller
+opt/neon/bin/proxy
+opt/neon/bin/pg_sni_router
+opt/neon/bin/endpoint_storage
+opt/neon/bin/storage_scrubber
+opt/neon/bin/pagectl
+debian/etc/*.example etc/neon

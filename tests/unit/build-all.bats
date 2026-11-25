@@ -86,24 +86,95 @@ teardown() { rm -rf "$T"; }
   [[ "$output" == *"would run: postgres (stale)"* ]]
 }
 
-@test "neon stage adds pg 17 to the effective majors" {
+@test "neon stage selects all pg majors" {
   run "$BA" --builddir="$T" --dry_run --stages=neon --pg_majors=15
   [ "$status" -eq 0 ]
-  [[ "$output" == *"effective pg_majors: 15 17"* ]]
+  [[ "$output" == *"effective pg_majors: 14 15 16 17"* ]]
+  [[ "$output" == *"neon stage selected: building all pg_majors"* ]]
+}
+
+@test "neon stage with all majors given logs no notice" {
+  run "$BA" --builddir="$T" --dry_run --stages=postgres,neon
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"effective pg_majors: 14 15 16 17"* ]]
+  [[ "$output" != *"neon stage selected"* ]]
 }
 
 @test "no neon stage: majors are left alone" {
   run "$BA" --builddir="$T" --dry_run --stages=postgres --pg_majors=15
   [[ "$output" == *"effective pg_majors: 15"* ]]
-  [[ "$output" != *"effective pg_majors: 15 17"* ]]
+  [[ "$output" != *"effective pg_majors: 14 15 16 17"* ]]
 }
 
-@test "effective majors are part of the neon stage hash" {
-  a="$("$BA" --builddir="$T" --stages=neon --pg_majors=15,17 --hash_of=neon)"
-  b="$("$BA" --builddir="$T" --stages=neon --pg_majors=15 --hash_of=neon)"
+@test "effective majors are part of the stage hash" {
+  a="$("$BA" --builddir="$T" --stages=neon --pg_majors=15 --hash_of=neon)"
+  b="$("$BA" --builddir="$T" --stages=neon --pg_majors=14,17 --hash_of=neon)"
   [ "$a" = "$b" ]
-  c="$("$BA" --builddir="$T" --stages=neon --pg_majors=14,17 --hash_of=neon)"
-  [ "$a" != "$c" ]
+  c="$("$BA" --builddir="$T" --stages=postgres --pg_majors=15,17 --hash_of=postgres)"
+  d="$("$BA" --builddir="$T" --stages=postgres --pg_majors=14,17 --hash_of=postgres)"
+  [ "$c" != "$d" ]
+}
+
+# fake_dev_debs: properties + one -dev deb per major in $T/repo
+fake_dev_debs() {
+  local nn
+  mkdir -p "$T/repo"
+  for nn in 14 15 16 17; do
+    printf 'VERSION=%s.1+neon1\n' "$nn" >"$T/neon-postgresql-$nn.properties"
+    echo "deb $nn" >"$T/repo/neon-postgresql-$nn-dev_$nn.1+neon1-1.trixie_amd64.deb"
+  done
+}
+
+@test "neon stage hash covers the postgres -dev debs it consumes" {
+  fake_dev_debs
+  a="$("$BA" --builddir="$T" --stages=neon --hash_of=neon)"
+  echo rebuilt >"$T/repo/neon-postgresql-16-dev_16.1+neon1-1.trixie_amd64.deb"
+  b="$("$BA" --builddir="$T" --stages=neon --hash_of=neon)"
+  [ "$a" != "$b" ]
+}
+
+@test "neon stage hash covers build-all.sh and the common scripts" {
+  run bash -c 'source "$1/build-all.sh"; stage_files neon' _ "$ROOT"
+  [[ "$output" == *neon* ]]
+  [[ "$output" == *build-all.sh* ]]
+  [[ "$output" == *common/common-functions.sh* ]]
+  [[ "$output" == *common/run-in-docker.sh* ]]
+}
+
+@test "neon stage refuses to run without the -dev debs" {
+  run bash -c 'source "$1/build-all.sh"; builder_image_tag() { echo x; }
+    docker() { return 0; }; main --builddir="$2" --stages=neon' _ "$ROOT" "$T"
+  [ "$status" -ne 0 ]
+  grep -q 'neon-postgresql-14-dev.* not in .*/repo; run the postgres stage' "$T/logs/neon.log"
+}
+
+@test "deps container prefix is unique per build dir and stable" {
+  run bash -c 'source "$1/build-all.sh"; BUILDDIR=/a; deps_container_prefix; echo; deps_container_prefix; echo; BUILDDIR=/b; deps_container_prefix' _ "$ROOT"
+  [ "$status" -eq 0 ]
+  [ "${lines[0]}" = "${lines[1]}" ]
+  [ "${lines[0]}" != "${lines[2]}" ]
+  [[ "${lines[0]}" =~ ^neon-pkg-deps-[0-9a-f]{10}-$ ]]
+}
+
+@test "deps image step names its container uniquely and removes only it" {
+  run bash -c '
+    source "$1/build-all.sh"; BUILDDIR="$2"; CALLS="$2/calls"
+    docker() { echo "docker $*" >>"$CALLS"; [[ "$1" != image ]]; }
+    fake_cmd() { BUILD_CMD=(true "$@"); }
+    ROOT="$2/fakeroot"; mkdir -p "$ROOT/common"
+    printf "#!/bin/sh\necho rid \"\$@\" >>%s/calls\n" "$2" >"$ROOT/common/run-in-docker.sh"
+    chmod +x "$ROOT/common/run-in-docker.sh"
+    ensure_deps_image "postgres 17" img tag:1 fake_cmd 17
+    echo "prefix=$(deps_container_prefix)"' _ "$ROOT" "$T"
+  [ "$status" -eq 0 ]
+  prefix="$(sed -n 's/^prefix=//p' <<<"$output")"
+  name="$(grep -o -- '--name=[^ ]*' "$T/calls" | cut -d= -f2)"
+  [[ "$name" == "${prefix}postgres_17-"[0-9]* ]]
+  grep -q "^docker commit $name tag:1$" "$T/calls"
+  # every rm targets our own container only
+  run bash -c "grep -E '^docker rm' '$T/calls' | grep -v -- ' $name\$'"
+  [ "$status" -ne 0 ]
+  grep -qE "^docker rm -f $name\$" "$T/calls"
 }
 
 @test "write-manifest on an empty builddir yields valid empty manifest" {

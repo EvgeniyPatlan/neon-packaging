@@ -23,7 +23,7 @@ setup_file() {
     /opt/neon/v17/bin/pg_config --configure >/out/configure.txt
     cp /opt/neon/v17/share/postgresql/extension/dblink.control /out/
     chown -R '"$(id -u):$(id -g)"' /out' >&3 2>&1
-  export B OUT
+  export ROOT B OUT
 }
 
 @test "binary package version follows the Percona format" {
@@ -78,6 +78,9 @@ setup_file() {
 }
 
 @test "deps container was removed after commit" {
-  run docker container inspect pgdeps-17
-  [ "$status" -ne 0 ]
+  source "$ROOT/build-all.sh"
+  BUILDDIR="$B"
+  run docker ps -aq --filter "name=$(deps_container_prefix)"
+  [ "$status" -eq 0 ]
+  [ -z "$output" ]
 }

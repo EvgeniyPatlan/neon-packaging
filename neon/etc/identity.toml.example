@@ -1,0 +1,2 @@
+# Pageserver node id; must be unique within the storage cluster.
+id = 1

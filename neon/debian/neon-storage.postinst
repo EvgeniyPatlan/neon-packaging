@@ -1,0 +1,18 @@
+#!/bin/sh
+set -e
+
+if [ "$1" = "configure" ]; then
+	if ! getent passwd neon >/dev/null; then
+		adduser --system --group --home /var/lib/neon --no-create-home \
+			--quiet neon
+	fi
+	for d in /var/lib/neon /var/lib/neon/pageserver /var/lib/neon/safekeeper; do
+		if [ ! -d "$d" ]; then
+			install -d -m 0750 -o neon -g neon "$d"
+		fi
+	done
+fi
+
+#DEBHELPER#
+
+exit 0

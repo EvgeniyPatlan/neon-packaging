@@ -1,0 +1,3 @@
+opt/neon/bin/compute_ctl
+opt/neon/bin/local_proxy
+opt/neon/bin/fast_import

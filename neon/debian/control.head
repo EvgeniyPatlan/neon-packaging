@@ -1,0 +1,47 @@
+Source: neon
+Section: database
+Priority: optional
+Maintainer: @MAINTAINER@
+Build-Depends: debhelper-compat (= 13),
+               @PG_DEV_DEPS@
+               clang,
+               libclang-dev,
+               libcurl4-openssl-dev,
+               libseccomp-dev,
+               libssl-dev,
+               libprotobuf-dev,
+               pkgconf,
+               protobuf-compiler
+Standards-Version: 4.7.2
+Rules-Requires-Root: no
+Homepage: https://github.com/neondatabase/neon
+
+Package: neon-storage
+Architecture: any
+Depends: adduser,
+         @WALREDO_DEPS@
+         ${misc:Depends},
+         ${shlibs:Depends}
+Description: Neon storage services (pageserver, safekeeper, broker, proxy)
+ The Neon storage layer: pageserver, safekeeper, storage_broker,
+ storage_controller, proxy, pg_sni_router, endpoint_storage, storage_scrubber
+ and pagectl under /opt/neon/bin. Ships systemd units (installed disabled
+ and not started), example configuration in /etc/neon and a "neon" system
+ user owning /var/lib/neon.
+
+Package: neon-compute-tools
+Architecture: any
+Depends: ${misc:Depends}, ${shlibs:Depends}
+Description: Neon compute-side tools (compute_ctl, local_proxy, fast_import)
+ compute_ctl manages a Neon compute (Postgres) node; local_proxy and
+ fast_import are its helpers. Installed under /opt/neon/bin.
+
+Package: neon-local-tools
+Architecture: any
+Depends: neon-compute-tools (= ${binary:Version}),
+         neon-storage (= ${binary:Version}),
+         ${misc:Depends},
+         ${shlibs:Depends}
+Description: Neon local development tools (neon_local, storcon_cli)
+ neon_local runs a complete Neon stack on one host; storcon_cli talks to the
+ storage controller. Installed under /opt/neon/bin.

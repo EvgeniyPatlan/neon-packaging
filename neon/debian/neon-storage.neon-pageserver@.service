@@ -1,0 +1,17 @@
+[Unit]
+Description=Neon pageserver %i
+Documentation=https://github.com/neondatabase/neon
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=neon
+Group=neon
+ExecStart=/opt/neon/bin/pageserver -D /var/lib/neon/pageserver/%i
+Restart=on-failure
+RestartSec=5
+LimitNOFILE=65536
+
+[Install]
+WantedBy=multi-user.target
