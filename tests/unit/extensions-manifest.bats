@@ -26,7 +26,8 @@ setup() {
   local pair f field
   for pair in bad-sha:source.sha256 bad-major:pg_majors unknown-depends:depends \
     cycle:depends control-null:skip_create bad-type:type bad-patch:patches \
-    test-not-map:test dup-major:pg_majors dup-package:package bad-url:source.url; do
+    test-not-map:test dup-major:pg_majors dup-package:package bad-url:source.url \
+    bad-url-dollar:source.url bad-url-newline:source.url; do
     f="${pair%%:*}"
     field="${pair##*:}"
     run ext_validate "$FX/$f.yaml"
@@ -170,4 +171,32 @@ setup() {
   [ "$output" = "a" ]
   run ext_pkg_name "$M" nope
   [ "$status" -eq 3 ]
+}
+
+@test "a null or empty manifest fails cleanly in every function; extensions: {} is an empty plan" {
+  local f
+  for f in "$FX/empty.yaml" "$FX/null-extensions.yaml"; do
+    run ext_validate "$f"
+    [ "$status" -ne 0 ]
+    [[ "$output" == *"extensions must be a map"* ]]
+    for sel in all none a; do
+      run ext_plan "$f" "$sel"
+      [ "$status" -ne 0 ]
+      [[ "$output" == *"extensions must be a map"* ]]
+      [[ "$output" != *"bad array subscript"* ]]
+    done
+    run ext_entry_hashes "$f" all
+    [ "$status" -ne 0 ]
+    [[ "$output" != *"bad array subscript"* ]]
+  done
+  run ext_plan "$FX/no-entries.yaml" all
+  [ "$status" -eq 0 ]
+  [ -z "$output" ]
+  run ext_entry_hashes "$FX/no-entries.yaml" all
+  [ "$status" -eq 0 ]
+  [ -z "$output" ]
+  run ext_plan "$FX/no-entries.yaml" a
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"unknown extension 'a'"* ]]
+  [[ "$output" != *"bad array subscript"* ]]
 }

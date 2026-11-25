@@ -27,7 +27,10 @@ _ext_need_majors() {
 # _ext_json FILE: the manifest as JSON on stdout.
 _ext_json() {
   [ -r "$1" ] || { _ext_err "cannot read manifest: $1"; return 1; }
-  yq -o=json '.' "$1" || { _ext_err "cannot parse manifest: $1"; return 1; }
+  local out
+  out="$(yq -o=json '.' "$1")" || { _ext_err "cannot parse manifest: $1"; return 1; }
+  # An empty file has no document: treat it as null so every check sees one value.
+  printf '%s\n' "${out:-null}"
 }
 
 # The package-name default lives here only (used by ext_pkg_name, _ext_rows and the validator).
@@ -39,13 +42,14 @@ _EXT_PKG_JQ='def pkgname($n; $e): (if ($e | type) == "object" then $e.package el
 _EXT_VALIDATE_JQ='
 def isstr: type == "string";
 def sha: isstr and test("^[0-9a-f]{64}$");
-def httpsurl: isstr and test("^https://[^\\s]+$");
+# \A and \z, not ^ and $: those also match at embedded or trailing newlines.
+def httpsurl: isstr and test("\\Ahttps://[^\\s$]+\\z");
 def debname: isstr and test("^[a-z0-9][a-z0-9+.-]*$");
 def strlist(f): type == "array" and all(.[]; f);
 def src_probs($p):
   if type != "object" then ["\($p): must be a map {url, sha256}"]
   else
-    [ (if (.url | httpsurl) then empty else "\($p).url: must be an https:// URL without whitespace" end),
+    [ (if (.url | httpsurl) then empty else "\($p).url: must be an https:// URL without whitespace or $" end),
       (if (.sha256 | sha) then empty else "\($p).sha256: must be 64 lowercase hex chars" end) ]
   end;
 def patch_probs($n):
@@ -204,6 +208,8 @@ ext_pkg_name() {
 _ext_rows() {
   local json
   json="$(_ext_json "$1")" || return 1
+  jq -e '.extensions | type == "object"' >/dev/null <<<"$json" ||
+    { _ext_err "$1: extensions must be a map"; return 1; }
   jq -r "$_EXT_PKG_JQ"'
     def d: if . == null or . == "" then "-" else . end;
     (.extensions // {}) | to_entries[] | .key as $n | .value as $e
@@ -233,11 +239,11 @@ ext_plan() {
     IFS=$'\t' read -r _ _ _ deps _ <<<"$line"
     dep[$n]="$deps"
   done <<<"$rows"
-  mapfile -t names < <(printf '%s\n' "${names[@]}" | LC_ALL=C sort)
+  if ((${#names[@]})); then mapfile -t names < <(printf '%s\n' "${names[@]}" | LC_ALL=C sort); fi
 
   case "$sel" in
     none) return 0 ;;
-    all) stack=("${names[@]}") ;;
+    all) stack=("${names[@]}") ;;  # empty for a manifest without entries
     *)
       IFS=, read -r -a stack <<<"$sel"
       for n in "${stack[@]}"; do
