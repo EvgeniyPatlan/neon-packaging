@@ -182,3 +182,55 @@ build_builder_image() {
     --build-arg "DEBIAN_IMAGE=$DEBIAN_IMAGE" \
     -t "$image" "$root/docker/builder"
 }
+
+# checkout_neon SRCROOT REPO BRANCH -> exports NEON_SRC NEON_SHA NEON_COUNT
+checkout_neon() {
+  local root="$1" repo="$2" branch="$3" src="$1/neon" cur
+  if [[ -d "$src/.git" ]]; then
+    cur="$(git -C "$src" remote get-url origin 2>/dev/null || true)"
+    [[ "$cur" == "$repo" ]] ||
+      die "$src exists with origin '$cur', expected '$repo'; remove it or use another --builddir" 1
+    log_info "updating $src from $repo ($branch)"
+    git -C "$src" fetch -q origin "$branch" || die "git fetch of $branch from $repo failed" 1
+  else
+    log_info "cloning $repo into $src"
+    mkdir -p "$root"
+    git clone -q "$repo" "$src" || die "git clone of $repo failed" 1
+    git -C "$src" fetch -q origin "$branch" || die "git fetch of $branch from $repo failed" 1
+  fi
+  git -C "$src" checkout -q --detach FETCH_HEAD || die "cannot checkout $branch from $repo" 1
+  NEON_SRC="$src"
+  NEON_SHA="$(git -C "$src" rev-parse HEAD)"
+  NEON_COUNT="$(git -C "$src" rev-list --count HEAD)"
+  export NEON_SRC NEON_SHA NEON_COUNT
+}
+
+# init_pg_submodule NEON_SRC PG_MAJOR PG_URL -> echoes the gitlink sha (logs on stderr)
+init_pg_submodule() {
+  local src="$1" major="$2" url="$3" path sha
+  path="vendor/postgres-v$major"
+  sha="$(git -C "$src" rev-parse "HEAD:$path")" ||
+    die "no gitlink $path in $src" 1
+  git -C "$src" submodule sync -q -- "$path" >&2
+  git -C "$src" config "submodule.$path.url" "$url"
+  if ! git -C "$src" submodule update -q --init -- "$path" >&2 2>&1; then
+    log_info "submodule update failed; fetching $sha explicitly from $url"
+    if ! { git -C "$src/$path" fetch -q origin "$sha" &&
+      git -C "$src/$path" checkout -q --detach "$sha"; } >&2 2>&1; then
+      die "submodule $path: commit $sha not found at $url" 1
+    fi
+  fi
+  [[ "$(git -C "$src/$path" rev-parse HEAD 2>/dev/null)" == "$sha" ]] ||
+    die "submodule $path: commit $sha not found at $url" 1
+  printf '%s\n' "$sha"
+}
+
+# check_rust_version NEON_SRC EXPECTED -> dies (3) unless channel matches
+check_rust_version() {
+  local file="$1/rust-toolchain.toml" expected="$2" actual
+  [[ -f "$file" ]] || die "missing $file; cannot verify Rust version (want $expected)" 3
+  actual="$(sed -n 's/^[[:space:]]*channel[[:space:]]*=[[:space:]]*"\([^"]*\)".*/\1/p' "$file" | head -n1)"
+  [[ -n "$actual" ]] || die "no channel in $file; cannot verify Rust version (want $expected)" 3
+  [[ "$actual" == "$expected" ]] ||
+    die "Rust version mismatch: neon ref requires $actual, packaging pins RUST_VERSION=$expected" 3
+}
