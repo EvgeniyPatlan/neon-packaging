@@ -8,8 +8,9 @@ What you get:
 - `neon-postgresql-{14,15,16,17}`, `-dev`, `-neon` (Neon's Postgres extensions) and `-walredo`
   packages, installed under `/opt/neon/vNN`.
 - `neon-storage`, `neon-compute-tools` and `neon-local-tools`, installed under `/opt/neon/bin`.
-- Third-party extension packages `neon-postgresql-NN-<ext>` (23 pgxs extensions and postgis, 93 debs across
-  majors 14-17), built from the manifest `common/extensions.yaml`.
+- Third-party extension packages `neon-postgresql-NN-<ext>`, built from the manifest
+  `common/extensions.yaml`: 23 pgxs extensions, postgis (autotools), and h3-pg, pgrouting and
+  rdkit (cmake). That is 105 debs across majors 14-17.
 - A storage image (`<prefix>/neon`) and one compute image per major (`<prefix>/compute-node-vNN`).
 - JUnit results for the three test levels and a `build-manifest.json` (with the `extensions` built
   and the `known_gaps`).
@@ -28,12 +29,17 @@ containers.
   binary build itself (`--build_deb`) runs with `--network=none` against vendored sources. The
   test levels also need the network (level 1 install cases run `apt-get update`; level 3 pulls
   images).
-- Disk: a full build with all 23 extensions used about 34 GB under the build dir (`src/` is the
-  bulk), plus Docker images; deps images are about 2 GB each.
+- Disk: a full build with all 27 extensions used about 35 GB under the build dir (`src/` is the
+  bulk), plus Docker images. The extensions deps image is about 2.9 GB per major (GDAL, CGAL,
+  Boost and friends), and every changed build-dependency set commits a new one.
 - A cold full run of the core stages (all four majors, nothing cached) took about 80 minutes on the
-  dev host. A run that rebuilt postgres and neon with the extension stamps current and ran all three
-  test levels took about 84 minutes (postgres 7, neon 12, extensions 22, images 3, level 1 35,
-  level 2 under 1, level 3 4); an unchanged re-run takes seconds.
+  dev host. The `extensions` stage from cold takes about 2 hours: the 23 pgxs extensions about
+  22 minutes, postgis, h3-pg and pgrouting together about 9 minutes per major, and rdkit about
+  15 minutes per major (14-17 minutes on majors 14-16, 10 on 17; peak about 2.9 GiB RAM at
+  `build_jobs: 4`). With the
+  extension stamps current, a run that rebuilt postgres and neon and ran all three test levels took
+  about 84 minutes (postgres 7, neon 12, images 3, level 1 35, level 2 under 1, level 3 4); an
+  unchanged re-run takes seconds.
 
 ## Quickstart
 
@@ -142,22 +148,91 @@ Image tags are `$IMAGE_PREFIX/neon:<version>` and `$IMAGE_PREFIX/compute-node-vN
 ## Extensions
 
 `common/extensions.yaml` lists the third-party Postgres extensions; each becomes one package per
-supported major, `neon-postgresql-NN-<pkg>`, installed under `/opt/neon/vNN`. Each is a `pgxs`,
-`cmake` or `autotools` (postgis) build from a pinned, sha256-checked source tarball, rendered into a Debian source package from the
-template in `extensions/templates` (common, then per type). The authoritative schema and checks are in
-`extensions/lib/manifest.sh` (`ext_validate`); the field list is also at the top of the manifest.
+supported major, `neon-postgresql-NN-<pkg>`, installed under `/opt/neon/vNN`. Each is built from a
+pinned, sha256-checked source tarball and rendered into a Debian source package from the templates
+in `extensions/templates`: `common/` (control, copyright, install guard), then the `rules` of its
+type. The authoritative schema and checks are in `extensions/lib/manifest.sh` (`ext_validate`);
+the field list is also at the top of the manifest.
+
+Extension types:
+
+- `pgxs`: `make` and `make install` with `PG_CONFIG=/opt/neon/vNN/bin/pg_config` (23 entries).
+- `cmake`: `cmake -GNinja -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/opt/neon/vNN
+  -DPostgreSQL_CONFIG=...`, then `cmake --build` and `cmake --install` (h3-pg, pgrouting, rdkit).
+  `cmake` and `ninja-build` are added to Build-Depends automatically.
+- `autotools`: `./configure --prefix=/opt/neon/vNN --with-pgconfig=...`, `make`, `make install`
+  (postgis). With `autogen: true`, `./autogen.sh` runs first, and `autoconf`, `automake`,
+  `libtool` and `pkg-config` are added to Build-Depends automatically.
+
+Do not list the automatically added tools in `build_depends`.
 
 Manifest fields, per entry:
 
-- `version`, `source {url, sha256}`, `type: pgxs`, `pg_majors`, `control` (or `null` with
-  `test.skip_create`), `package`, `must_have`, `trusted`, `release`, `make_args`, `build_depends`,
-  `runtime_depends`, `depends`, `patches`, `test`, `extra_sources`.
-- `license:` and `copyright:` are required: the license needs a DEP-5 text in
-  `extensions/templates/licenses/`, and `copyright:` is the list of upstream holder lines, verbatim,
-  rendered into `debian/copyright`.
-- `arch: all|any` is optional and defaults to `any`; `all` is for pure SQL extensions (no shared
-  object, so no dbgsym package).
-- `per_major: {NN: {...}}` may override `version`, `source`, `patches` and `copyright` for one major.
+- Required: `version`, `source {url, sha256}`, `type` (`pgxs | cmake | autotools`), `pg_majors`,
+  `license`, `copyright`, and `control`.
+- `control` is one control name, a list of them (one package that ships several extensions, e.g.
+  postgis's seven), or `null` with `test.skip_create`. A listed control missing after install
+  fails the trusted step and level 1, naming it. `trusted: true` applies to all of them.
+- `license:` needs a DEP-5 text in `extensions/templates/licenses/`. `copyright:` is the list of
+  upstream holder lines, verbatim, rendered into `debian/copyright`.
+- Optional: `package`, `must_have`, `trusted`, `release`, `make_args` (pgxs), `build_depends`,
+  `runtime_depends`, `depends`, `patches`, `test`, `extra_sources`, `arch` (`any` by default; `all`
+  is for pure SQL extensions, with no shared object and no dbgsym package).
+- `cmake_args` (cmake) and `configure_args` (autotools): one string, appended to the cmake or
+  configure line. Only `A-Za-z0-9_=./:,+@ -` and spaces are allowed; `$(CURDIR)` (the unpacked
+  source root) is the only `$` token.
+- `autogen` (autotools): run `./autogen.sh` before `configure`.
+- `install_component` (cmake): passed as `cmake --install --component <name>`, for projects whose
+  full install puts more than the extension into the prefix (rdkit: `pgsql`).
+- `build_jobs` (1-64): caps the parallelism (`dpkg-buildpackage -jN` and `cmake --build
+  --parallel N`) instead of using every CPU (rdkit: 4).
+- `extra_sources: [{url, sha256, dest, extract?}]`: extra files fetched into the source package,
+  `dest` relative to the source root. With `extract: true` the `.tar.gz` is member-checked
+  (absolute paths, `..` and links that point out of `dest` are refused), unpacked into a temp dir
+  with its top level stripped, its links checked again on disk, and moved to `dest`, which must
+  be absent or empty. The deb phase runs with `--network=none`, so everything a cmake or configure
+  step would download must be an extra source.
+- `per_major: {NN: {...}}` may override `version`, `source`, `patches`, `copyright`,
+  `extra_sources`, `cmake_args` and `configure_args` for one major. It is a shallow merge: a key
+  given under `per_major` replaces the top-level value entirely (a per-major `cmake_args` must
+  repeat every flag it still needs).
+
+### cmake and autotools entries (batches b and c)
+
+- **postgis is a must-have.** postgis 3.3.3 (14-16) and 3.5.0 (17) are one package,
+  `neon-postgresql-NN-postgis`, with all seven controls (`postgis`, `postgis_raster`,
+  `postgis_topology`, `postgis_sfcgal`, `postgis_tiger_geocoder`, `address_standardizer`,
+  `address_standardizer_data_us`), all trusted. A postgis failure on any major fails the stage;
+  h3-pg and pgrouting (`depends: [postgis]`) become `depends` gaps on that major. The loaders
+  (`shp2pgsql`, `raster2pgsql`, ...) and their man pages stay, under
+  `/opt/neon/vNN/{bin,share/man/man1}`, and are linked with `-rpath,/opt/neon/vNN/lib` so they load
+  neon's `libpq` rather than Debian's `libpq5`.
+- **Distro SFCGAL.** postgis is built against trixie's SFCGAL 2.0.0 (`libsfcgal-dev`,
+  `--with-sfcgal=/usr/bin/sfcgal-config`), not upstream compute's pinned SFCGAL 1.3.10 (14-16) and
+  1.4.1 (17): both of those fail to build against trixie's CGAL 6. The output of the SFCGAL
+  functions may differ from upstream's.
+- **Distro C libraries.** GEOS, PROJ, GDAL, json-c, protobuf-c, Boost and Eigen come from the
+  Debian mirror: their `-dev` packages are build-depends, and the runtime libraries reach the debs
+  through `${shlibs:Depends}` (the compute images get them from the mirror the same way).
+- **Static h3.** h3-pg 4.1.3 links the h3 C library (v4.1.0) statically into `h3.so` and
+  `h3_postgis.so`. The h3 tarball is an extracted extra source, and cmake is pointed at it with
+  `-DFETCHCONTENT_FULLY_DISCONNECTED=ON -DFETCHCONTENT_SOURCE_DIR_H3=...`, so nothing is downloaded
+  at build time. h3-pg's upstream URL (zachasme) returns 404; the manifest uses the postgis/h3-pg
+  URL, which serves the same bytes.
+- **rdkit** 2023.03.3 (14-16) and 2024.09.1 (17) installs only its PostgreSQL cartridge
+  (`install_component: pgsql`, with RDKit linked in statically); a full install would add about
+  180 MB of RDKit libraries. Its cmake-time downloads (InChI, Avalon, pubchem-align3d, maeparser,
+  coordgenlibs, Catch2) are extra sources: InChI, Avalon and pubchem sit under `neon-externals/`
+  and cmake fetches them through `file://` URLs, because `file(DOWNLOAD)` of a file onto itself
+  truncates it.
+- **gcc 14 and lintian workarounds** (trixie's gcc 14 makes `-Wint-conversion` an error):
+  - postgis 3.3.3 (14-16): a patch installs `postgis_restore.pl` as an executable script; 3.3.3
+    installs it 0644 and lintian flags `script-not-executable`.
+  - pgrouting 3.4.2 (14-16): a patch drops two `DatumGetCString()` wrappers around
+    `SPI_getvalue()`.
+  - rdkit 2023.03.3 (14-16): `-DCMAKE_C_FLAGS_INIT=-Wno-error=int-conversion` (PG16's inline
+    `DatumGetPointer()` trips it). The `_INIT` variant keeps dpkg-buildflags' hardening flags,
+    which `-DCMAKE_C_FLAGS` would replace.
 
 ### Failure rules
 
@@ -178,8 +253,27 @@ Manifest fields, per entry:
    `./build-all.sh --builddir=$PWD/build --stages=postgres,extensions --extensions=<name>`
    (the manifest is validated first; an invalid entry fails before any build).
 3. If it needs preloading or cannot `CREATE EXTENSION` standalone, set `test.preload` or
-   `test.skip_create`. Level 1 and level 3 pick the entry up from `extensions/level1.list`.
+   `test.skip_create`. Level 1 and level 3 pick the entry up from `extensions/level1.list`, with
+   one case per control.
 4. Run `make lint test`, then the integration tests.
+
+### Adding a cmake extension
+
+1. Set `type: cmake` and start from the upstream compute Dockerfile's cmake line. Drop what the
+   template already passes (`-GNinja`, `CMAKE_BUILD_TYPE`, `CMAKE_INSTALL_PREFIX`,
+   `PostgreSQL_CONFIG`) and put the rest in `cmake_args`.
+2. Make it offline: every `FetchContent`, `ExternalProject` or `file(DOWNLOAD)` becomes an
+   `extra_sources` item (`extract: true` for tarballs), pointed at with
+   `-DFETCHCONTENT_FULLY_DISCONNECTED=ON -DFETCHCONTENT_SOURCE_DIR_<DEP>=$(CURDIR)/<dest>` or the
+   project's own URL variable (`file://$(CURDIR)/...`). A missed download fails the deb phase,
+   which has no network.
+3. If `cmake --install` installs more than the extension (libraries, headers, files under
+   `/usr/local`), set `install_component`. The install guard fails the build on anything outside
+   `debian/tmp/opt/neon/vNN`, naming the path.
+4. List the library `-dev` packages in `build_depends` (not `cmake` or `ninja-build`; never
+   `libboost-all-dev`, use the individual `libboost-*-dev` packages), and set `build_jobs` if the
+   compile is memory-hungry.
+5. Build it as above, then check `logs/ext/<name>-NN-deb.log` for the cmake summary.
 
 ### Overrides and trixie patches
 
@@ -237,7 +331,7 @@ stamps and resume behavior as a local run.
 
 - Agent: a label (parameter `AGENT_LABEL`, default `docker`) with `bash`, `git`, and Docker including
   buildx. The Jenkins user must be able to use the Docker socket.
-- Stages and timeouts (minutes): `builder-image` 60, `postgres` 120, `neon` 240, `extensions` 240,
+- Stages and timeouts (minutes): `builder-image` 60, `postgres` 120, `neon` 240, `extensions` 360,
   `images` 60, `test-l1` 60, `test-l2` 60, `test-l3` 60.
 - Parameters: `AGENT_LABEL`, `NEON_REPO`, `NEON_BRANCH`, `EXTENSIONS` (default `all`), `FORCE`. There is
   no majors parameter: the stages run as separate `--stages=X` calls and `neon` always needs every
@@ -272,8 +366,11 @@ stamps and resume behavior as a local run.
 
 ## Known limitations
 
-- Only batch (a), the 23 pgxs extensions, exists. Batches b-e (for example postgis, timescaledb,
-  pgrx and C++/cmake extensions) are not packaged yet.
+- Batches (a) to (c) exist: the 23 pgxs extensions, h3-pg, pgrouting, rdkit and postgis. Batches
+  (d) (pgrx/Rust extensions) and (e) (timescaledb, plv8, pg_duckdb, pgbouncer and other heavy or
+  non-extension components) are not packaged yet; level 3 still strips their preloads.
+- The extensions deps image is about 2.9 GB per major and rdkit takes about 15 minutes per major,
+  so a cold `extensions` stage takes about 2 hours (Jenkins allows 360 minutes).
 - No regression suites of the extensions run (`make installcheck` and the like); level 1 checks the
   packages and level 3 creates the extensions.
 - Extension builds are serial (one extension after another, one major after another).

@@ -3,8 +3,9 @@
 # It reuses the neon integration build dir: with the debs already in repo/
 # only the images stage runs (its hash covers the consumed debs, not the
 # postgres/neon stamps); otherwise the postgres and neon stages build them
-# first (long). pgvector for 17 is built there too when missing, for the
-# extension assertion. Images exist for every pg major, so all majors are used.
+# first (long). pgvector and postgis for 17 are built there too when missing,
+# for the extension assertions. Images exist for every pg major, so all
+# majors are used.
 
 setup_file() {
   ROOT="$(cd "$BATS_TEST_DIRNAME/../.." && pwd)"
@@ -15,11 +16,12 @@ setup_file() {
   source "$ROOT/common/common-functions.sh"
   compgen -G "$B/repo/neon-storage_*.deb" >/dev/null ||
     "$ROOT/build-all.sh" --builddir="$B" --stages=builder-image,postgres,neon >&3 2>&1
-  # the compute image assertion needs pgvector for 17. A subset extensions
-  # run prunes the other extension debs, so it is for fixture dirs only.
-  if ! grep -qx neon-postgresql-17-pgvector "$B/extensions/built-17.list" 2>/dev/null; then
+  # the compute image assertions need pgvector and postgis for 17. A subset
+  # extensions run prunes the other extension debs, so it is for fixture dirs only.
+  if ! grep -qx neon-postgresql-17-pgvector "$B/extensions/built-17.list" 2>/dev/null ||
+    ! grep -qx neon-postgresql-17-postgis "$B/extensions/built-17.list" 2>/dev/null; then
     [[ "$B" != "$ROOT/build" ]] || { echo "refusing a subset extensions run in $B" >&2; return 1; }
-    "$ROOT/build-all.sh" --builddir="$B" --stages=builder-image,extensions --extensions=pgvector --pg_majors=17 >&3 2>&1
+    "$ROOT/build-all.sh" --builddir="$B" --stages=builder-image,extensions --extensions=pgvector,postgis --pg_majors=17 >&3 2>&1
   fi
   "$ROOT/build-all.sh" --builddir="$B" --stages=builder-image,images >&3 2>&1
   V="$(prop_get "$B/neon.properties" VERSION)"
@@ -65,6 +67,11 @@ setup_file() {
 
 @test "compute image ships the built extension packages" {
   run docker run --label "$BUILD_LABEL" --rm --entrypoint dpkg "$P/compute-node-v17:$V" -l neon-postgresql-17-pgvector
+  [ "$status" -eq 0 ]
+}
+
+@test "compute image ships the cmake/autotools-built postgis package" {
+  run docker run --label "$BUILD_LABEL" --rm --entrypoint dpkg "$P/compute-node-v17:$V" -l neon-postgresql-17-postgis
   [ "$status" -eq 0 ]
 }
 
