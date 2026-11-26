@@ -518,6 +518,7 @@ extensions:
     per_major:
       14:
         version: "3.3.3"
+        configure_args: --with-sfcgal=/usr/bin/sfcgal-config LDFLAGS=-Wl,-z,relro,-rpath,/opt/neon/v14/lib
         source:
           url: https://download.osgeo.org/postgis/source/postgis-3.3.3.tar.gz
           sha256: 74eb356e3f85f14233791013360881b6748f78081cc688ff9d6f0f673a762d13
@@ -525,6 +526,7 @@ extensions:
           - overrides/postgis/patches/postgis-3.3-restore-script-executable.patch
       15:
         version: "3.3.3"
+        configure_args: --with-sfcgal=/usr/bin/sfcgal-config LDFLAGS=-Wl,-z,relro,-rpath,/opt/neon/v15/lib
         source:
           url: https://download.osgeo.org/postgis/source/postgis-3.3.3.tar.gz
           sha256: 74eb356e3f85f14233791013360881b6748f78081cc688ff9d6f0f673a762d13
@@ -532,6 +534,7 @@ extensions:
           - overrides/postgis/patches/postgis-3.3-restore-script-executable.patch
       16:
         version: "3.3.3"
+        configure_args: --with-sfcgal=/usr/bin/sfcgal-config LDFLAGS=-Wl,-z,relro,-rpath,/opt/neon/v16/lib
         source:
           url: https://download.osgeo.org/postgis/source/postgis-3.3.3.tar.gz
           sha256: 74eb356e3f85f14233791013360881b6748f78081cc688ff9d6f0f673a762d13
@@ -539,6 +542,7 @@ extensions:
           - overrides/postgis/patches/postgis-3.3-restore-script-executable.patch
       17:
         version: "3.5.0"
+        configure_args: --with-sfcgal=/usr/bin/sfcgal-config LDFLAGS=-Wl,-z,relro,-rpath,/opt/neon/v17/lib
         source:
           url: https://download.osgeo.org/postgis/source/postgis-3.5.0.tar.gz
           sha256: ca698a22cc2b2b3467ac4e063b43a28413f3004ddd505bdccdd74c56a647f510
@@ -559,6 +563,11 @@ extensions:
     # pinned SFCGAL 1.3.10 (14-16) / 1.4.1 (17), which both fail against CGAL 6.
     # Regression output of the SFCGAL functions may differ from upstream's.
     configure_args: --with-sfcgal=/usr/bin/sfcgal-config
+    # per_major.NN.configure_args replaces this and adds an rpath: postgis links the
+    # loaders (pgsql2shp, ...) with -L$(pg_config --libdir) -lpq and no rpath, so
+    # without it they would load Debian's libpq5 instead of /opt/neon/vNN/lib/libpq.so.5.
+    # LDFLAGS on the configure line replaces the environment's, so it repeats
+    # dpkg-buildflags' -z,relro.
     # libxml2-dev comes with neon-postgresql-NN-dev; libcgal-dev with libsfcgal-dev.
     build_depends:
       - flex

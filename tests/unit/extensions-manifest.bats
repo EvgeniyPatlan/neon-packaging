@@ -277,12 +277,13 @@ setup() {
     run ext_entry_json "$M" postgis "$nn"
     [ "$(jq -r '.version + " " + .source.url' <<<"$output")" = "3.3.3 https://download.osgeo.org/postgis/source/postgis-3.3.3.tar.gz" ]
     [ "$(jq -r '.patches | join(",")' <<<"$output")" = "overrides/postgis/patches/postgis-3.3-restore-script-executable.patch" ]
+    [ "$(jq -r .configure_args <<<"$output")" = "--with-sfcgal=/usr/bin/sfcgal-config LDFLAGS=-Wl,-z,relro,-rpath,/opt/neon/v$nn/lib" ]
   done
   run ext_entry_json "$M" postgis 17
   [ "$(jq -r '.version + " " + .source.url' <<<"$output")" = "3.5.0 https://download.osgeo.org/postgis/source/postgis-3.5.0.tar.gz" ]
   [ "$(jq -r '.patches // [] | length' <<<"$output")" = 0 ]
   [ "$(jq -r '[.type, .autogen, .trusted, .license, .configure_args] | join(" ")' <<<"$output")" = \
-    "autotools true true GPL-2+ --with-sfcgal=/usr/bin/sfcgal-config" ]
+    "autotools true true GPL-2+ --with-sfcgal=/usr/bin/sfcgal-config LDFLAGS=-Wl,-z,relro,-rpath,/opt/neon/v17/lib" ]
   # autoconf, automake, libtool and pkg-config come from autogen: true; libxml2-dev from -dev
   bd="$(jq -r '.build_depends[]' <<<"$output")"
   grep -qx libsfcgal-dev <<<"$bd"

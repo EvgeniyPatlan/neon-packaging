@@ -142,8 +142,8 @@ Image tags are `$IMAGE_PREFIX/neon:<version>` and `$IMAGE_PREFIX/compute-node-vN
 ## Extensions
 
 `common/extensions.yaml` lists the third-party Postgres extensions; each becomes one package per
-supported major, `neon-postgresql-NN-<pkg>`, installed under `/opt/neon/vNN`. All of them are `pgxs`
-builds from a pinned, sha256-checked source tarball, rendered into a Debian source package from the
+supported major, `neon-postgresql-NN-<pkg>`, installed under `/opt/neon/vNN`. Each is a `pgxs`,
+`cmake` or `autotools` (postgis) build from a pinned, sha256-checked source tarball, rendered into a Debian source package from the
 template in `extensions/templates` (common, then per type). The authoritative schema and checks are in
 `extensions/lib/manifest.sh` (`ext_validate`); the field list is also at the top of the manifest.
 
