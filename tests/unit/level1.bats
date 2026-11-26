@@ -138,6 +138,17 @@ write_lists() {
   [[ "$output" == *"online_advisor -"* ]]
 }
 
+@test "expected_all has one create-extension case per control line" {
+  load_host
+  mkdir -p "$T/l1d"
+  printf '%s\n' 'h3 majors=17' 'h3_postgis majors=17' >"$T/ext.list"
+  L1_LIST_DIR="$T/l1d" L1_EXT_LIST="$T/ext.list" MAJORS="16 17"
+  run expected_all
+  [[ "$output" == *"create-extension:v17:h3"* ]]
+  [[ "$output" == *"create-extension:v17:h3_postgis"* ]]
+  [[ "$output" != *"create-extension:v16:h3"* ]]
+}
+
 @test "expected_all has create-extension for an online_advisor majors=17 entry on v17 only" {
   load_host
   write_lists

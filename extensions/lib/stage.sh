@@ -327,14 +327,19 @@ ext_build_major() {
   for n in "${names[@]}"; do ext_settle "$n" "$nn"; done
 }
 
-# ext_write_level1 -> level1.list for the entries with a control file and no skip_create
+# ext_write_level1 -> level1.list for the entries with a control file and no
+# skip_create: one line per control (column 6 is the comma-joined list), all
+# with the entry's preload and built majors
 ext_write_level1() {
-  local f="$BUILDDIR/extensions/level1.list" n control preload skip
+  local f="$BUILDDIR/extensions/level1.list" n control preload skip c controls
   : >"$f"
   while IFS=$'\t' read -r n _ _ _ _ control preload skip; do
     [[ "$control" != - && "$skip" == - && -n "${EXT_BUILT_ON[$n]:-}" ]] || continue
     if [[ "$preload" == - ]]; then preload=""; else preload=" preload=$preload"; fi
-    printf '%s%s majors=%s\n' "$control" "$preload" "${EXT_BUILT_ON[$n]}" >>"$f"
+    IFS=, read -r -a controls <<<"$control"
+    for c in "${controls[@]}"; do
+      printf '%s%s majors=%s\n' "$c" "$preload" "${EXT_BUILT_ON[$n]}" >>"$f"
+    done
   done <"$BUILDDIR/extensions/plan.tsv"
   add_output "$f"
 }

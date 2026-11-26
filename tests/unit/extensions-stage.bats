@@ -262,6 +262,32 @@ deb_of() { echo "$B/deb/neon-postgresql-$2-${1//_/-}_1.0-1.trixie_amd64.deb"; }
     'pg_cron preload=pg_cron majors=16,17' 'vector majors=16,17')" ]
 }
 
+# a two-control entry (h3 style) built on 14 and 17
+add_multi_control() {
+  local t=$'\t' nn
+  printf 'h3%sh3%s14 17%s-%s0%sh3,h3_postgis%s-%s-\n' "$t" "$t" "$t" "$t" "$t" "$t" "$t" >>"$T/plan.tsv"
+  for nn in 14 17; do printf 'h3\t%s\th-h3-%s\n' "$nn" "$nn" >>"$T/hashes.tsv"; done
+}
+
+@test "level1.list gets one line per control of a multi-control entry" {
+  add_multi_control
+  run_ext --pg_majors=14,17
+  [ "$status" -eq 0 ]
+  grep -qx 'h3 majors=14,17' "$B/extensions/level1.list"
+  grep -qx 'h3_postgis majors=14,17' "$B/extensions/level1.list"
+  [ "$(grep -n '^h3' "$B/extensions/level1.list" | cut -d: -f2 | tr '\n' ' ')" = "h3 majors=14,17 h3_postgis majors=14,17 " ]
+  ! grep -q '^h3,' "$B/extensions/level1.list"
+}
+
+@test "a gap on one major drops every control of the entry from that major" {
+  add_multi_control
+  echo "h3 14 deb" >"$T/failspec"
+  run_ext --pg_majors=14,17
+  [ "$status" -eq 0 ]
+  grep -qx 'h3 majors=17' "$B/extensions/level1.list"
+  grep -qx 'h3_postgis majors=17' "$B/extensions/level1.list"
+}
+
 @test "control - and skip_create entries are left out of level1.list" {
   printf 'nocontrol\tnocontrol\t17\t-\t0\t-\t-\tno sql\nskipped\tskipped\t17\t-\t0\tskipped\t-\tneeds preload\n' >>"$T/plan.tsv"
   printf 'nocontrol\t17\th1\nskipped\t17\th2\n' >>"$T/hashes.tsv"

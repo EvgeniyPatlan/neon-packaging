@@ -189,6 +189,15 @@ ext_fixture() {
   [ "$(level3_ext_cases 17 "$T/ext")" = pg_cron ]
 }
 
+@test "level3 ext cases give one case per control of a multi-control entry" {
+  mkdir -p "$T/ext"
+  printf '%s\n' 'h3 majors=17' 'h3_postgis majors=17' 'vector majors=14,17' >"$T/ext/level1.list"
+  [ "$(level3_ext_cases 17 "$T/ext")" = "$(printf '%s\n' h3 h3_postgis vector)" ]
+  [ "$(level3_ext_cases 14 "$T/ext")" = vector ]
+  run level3_expected_cases 17 "$T/ext"
+  [[ "$output" == *"v17:ext:h3"$'\n'"v17:ext:h3_postgis"* ]]
+}
+
 @test "level3 ext cases are none without an extensions list" {
   run level3_ext_cases 17 "$T/nope"
   [ "$status" -eq 0 ]
