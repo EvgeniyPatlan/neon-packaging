@@ -1,0 +1,10 @@
+extensions:
+  a:
+    version: "1.0"
+    source: {url: https://example.invalid/a.tar.gz, sha256: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa}
+    license: PostgreSQL
+    copyright: ["Copyright (c) 2026, Fixture Authors"]
+    pg_majors: [14, 15, 16, 17]
+    trusted: true
+    type: cmake
+    control: [a, "b c"]

@@ -30,7 +30,10 @@ setup() {
     bad-url-dollar:source.url bad-url-newline:source.url no-license:license bad-license:license \
     no-copyright:copyright empty-copyright:copyright blank-copyright:copyright \
     email-copyright:copyright string-copyright:copyright bad-arch:arch \
-    bad-control:control bad-preload:test.preload; do
+    bad-control:control bad-preload:test.preload \
+    cmake-args-on-pgxs:cmake_args bad-cmake-args-charset:cmake_args bad-build-jobs-0:build_jobs \
+    bad-build-jobs-65:build_jobs bad-control-list-empty:control bad-control-list-dup:control \
+    bad-control-list-item:control per-major-bad-field:per_major.17.build_depends; do
     f="${pair%%:*}"
     field="${pair##*:}"
     run ext_validate "$FX/$f.yaml"
@@ -39,6 +42,36 @@ setup() {
     [[ "${lines[0]}" == "$FX/$f.yaml: "* ]]
     [[ "${lines[0]}" == *"$field"* ]]
   done
+}
+
+@test "ext_validate: type meson is not supported" {
+  run ext_validate "$FX/bad-type.yaml"
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"not supported"* ]]
+}
+
+@test "ext_validate: per-type field misuse names the required type" {
+  run ext_validate "$FX/cmake-args-on-pgxs.yaml"
+  [[ "$output" == *"a: cmake_args requires type cmake"* ]]
+}
+
+@test "ext_validate: multi-type fixture is valid" {
+  run ext_validate "$FX/good-multitype.yaml"
+  [ "$status" -eq 0 ]
+  [ -z "$output" ]
+}
+
+@test "ext_plan joins a control list with commas in column 6" {
+  run ext_plan "$FX/good-multitype.yaml" h3
+  [ "$status" -eq 0 ]
+  [ "$(cut -f6 <<<"${lines[0]}")" = "h3,h3_postgis" ]
+}
+
+@test "ext_entry_json shows the per_major cmake_args for 14 and the base for 15" {
+  run ext_entry_json "$FX/good-multitype.yaml" h3 14
+  [ "$(jq -r .cmake_args <<<"$output")" = "-DCMAKE_C_FLAGS=-Wno-error=int-conversion" ]
+  run ext_entry_json "$FX/good-multitype.yaml" h3 15
+  [[ "$(jq -r .cmake_args <<<"$output")" == *'$(CURDIR)/h3-lib'* ]]
 }
 
 @test "ext_validate: unquoted and quoted per_major keys both work" {

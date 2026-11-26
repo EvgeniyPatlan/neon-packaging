@@ -95,6 +95,7 @@ load_entry() {
   DEB_ARCH="$(entry_field '.arch // "any" | tostring')"
 
   [[ "$TRUSTED" != invalid ]] || ext_die "trusted must be a boolean (true or false), got $(entry_field '.trusted | tojson')"
+  check_build_args
   [[ "$(entry_field '.type')" == pgxs ]] || ext_die "unsupported type '$(entry_field '.type')' (only pgxs)"
   [[ "$VERSION" =~ ^[0-9][A-Za-z0-9.+~]*$ ]] || ext_die "invalid version '$VERSION'"
   [[ "$RELEASE" =~ ^[0-9]+$ ]] || ext_die "invalid release '$RELEASE'"
@@ -125,6 +126,18 @@ load_entry() {
   done < <(entry_field '(.extra_sources // [])[].dest')
   for n in $(entry_field '(.depends // [])[]'); do
     ext_pkg_name "$EXT_MANIFEST" "$n" >/dev/null || ext_die "unknown dependency '$n'"
+  done
+}
+
+# check_build_args -> dies unless the effective (merged) cmake_args and configure_args use
+# only the allowed characters plus the literal $(CURDIR) token (they land in debian/rules).
+check_build_args() {
+  local f v
+  local re='^[-A-Za-z0-9_=./:,+@ ]*$'
+  for f in cmake_args configure_args; do
+    v="$(entry_field ".$f // \"\"")"
+    v="${v//\$(CURDIR)/}"
+    [[ "$v" =~ $re ]] || ext_die "$f contains characters that are not allowed (only A-Za-z0-9_=./:,+@ - space and the literal \$(CURDIR)): $(entry_field ".$f")"
   done
 }
 
@@ -165,6 +178,23 @@ fetch_verified() {
     rm -f "$out"
     ext_die "sha256 mismatch for $url: expected $want got $got"
   fi
+}
+
+# check_tar_members TARBALL URL -> dies "unsafe member M in URL" for an absolute member, a ..
+# component, or a link whose target is absolute or contains ..
+check_tar_members() {
+  local file="$1" url="$2" listing perm rest name target
+  listing="$(tar -tzvf "$file")" || ext_die "cannot list $url"
+  while IFS=' ' read -r perm _ _ _ _ rest; do
+    [[ -n "$perm" ]] || continue
+    name="$rest" target=""
+    case "$perm" in
+      l*) name="${rest%% -> *}" target="${rest#* -> }" ;;
+      h*) name="${rest%% link to *}" target="${rest#* link to }" ;;
+    esac
+    if [[ "$name" == /* || "$name" =~ (^|/)\.\.(/|$) ]]; then ext_die "unsafe member $name in $url"; fi
+    if [[ -n "$target" && ( "$target" == /* || "$target" == *..* ) ]]; then ext_die "unsafe member $name in $url"; fi
+  done <<<"$listing"
 }
 
 # stage_patches STAGE -> copies the entry's patches into STAGE/debian/patches with a series
@@ -234,8 +264,16 @@ get_sources() {
     dest="$(entry_field ".extra_sources[$i].dest")"
     file="$dl/extra-$i"
     fetch_verified "$url" "$sha" "$file"
-    mkdir -p "$stage/$(dirname "$dest")"
-    mv -f "$file" "$stage/$dest"
+    if [[ "$(entry_field ".extra_sources[$i].extract // false")" == true ]]; then
+      check_tar_members "$file" "$url"
+      mkdir -p "$stage/$dest"
+      tar -xzf "$file" -C "$stage/$dest" --strip-components=1 --no-same-owner ||
+        ext_die "cannot extract $url"
+      rm -f "$file"
+    else
+      mkdir -p "$stage/$(dirname "$dest")"
+      mv -f "$file" "$stage/$dest"
+    fi
   done
 
   checkout_neon "$SRCROOT" "$REPO" "$BRANCH" "$REF_SHA"

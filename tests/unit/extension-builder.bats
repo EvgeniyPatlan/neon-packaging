@@ -124,6 +124,88 @@ build() {
   [ -z "$(ls "$W"/source_tarball 2>/dev/null)" ]
 }
 
+# extract_manifest TARBALL: manifest "x" whose extra source is TARBALL with extract: true
+extract_manifest() {
+  local xs
+  xs="$(sha256sum "$1" | cut -d' ' -f1)"
+  cat >"$T/m.yaml" <<YAML
+extensions:
+  x:
+    version: "1.0"
+    source: {url: "file://$T/ext.tar.gz", sha256: $SHA}
+    extra_sources:
+      - {url: "file://$1", sha256: $xs, dest: vendor/lib, extract: true}
+    type: pgxs
+    pg_majors: [17]
+    control: ext
+    trusted: false
+    license: PostgreSQL
+    copyright: ["Copyright (c) 2001, First Holder"]
+YAML
+}
+
+@test "extract: true extracts the extra tarball into dest with the top level stripped" {
+  mkdir -p "$T/lib/lib-9/sub"
+  printf 'hi\n' >"$T/lib/lib-9/sub/f.txt"
+  tar -C "$T/lib" -czf "$T/lib.tar.gz" lib-9
+  extract_manifest "$T/lib.tar.gz"
+  run build x --get_sources=1
+  [ "$status" -eq 0 ]
+  tar -xzf "$W"/source_tarball/*.orig.tar.gz -C "$T"
+  [ "$(cat "$T"/neon-postgresql-17-x-1.0/vendor/lib/sub/f.txt)" = hi ]
+}
+
+@test "extract: a member containing .. dies naming entry and member, leaving nothing" {
+  printf 'x\n' >"$T/evil"
+  tar -czf "$T/evil.tar.gz" -P --transform 's,^.*/evil$,../evil,' "$T/evil"
+  extract_manifest "$T/evil.tar.gz"
+  run build x --get_sources=1
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"x v17: unsafe member ../evil in file://$T/evil.tar.gz"* ]]
+  [ -z "$(ls "$W"/source_tarball 2>/dev/null)" ]
+  [ -z "$(ls "$W"/extensions 2>/dev/null)" ]
+}
+
+@test "extract: a symlink to an absolute path dies as unsafe" {
+  mkdir -p "$T/sl/lib-9"
+  ln -s /etc "$T/sl/lib-9/link"
+  tar -C "$T/sl" -czf "$T/sl.tar.gz" lib-9
+  extract_manifest "$T/sl.tar.gz"
+  run build x --get_sources=1
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"x v17: unsafe member lib-9/link in file://$T/sl.tar.gz"* ]]
+  [ -z "$(ls "$W"/source_tarball 2>/dev/null)" ]
+  [ -z "$(ls "$W"/extensions 2>/dev/null)" ]
+}
+
+@test "extract: an absolute member name dies as unsafe" {
+  printf 'x\n' >"$T/abs.txt"
+  tar -czf "$T/abs.tar.gz" -P --transform 's,^.*abs.txt$,/tmp/abs.txt,' "$T/abs.txt"
+  extract_manifest "$T/abs.tar.gz"
+  run build x --get_sources=1
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"x v17: unsafe member /tmp/abs.txt in file://$T/abs.tar.gz"* ]]
+  [ -z "$(ls "$W"/extensions 2>/dev/null)" ]
+}
+
+@test "cmake_args are re-validated by the builder: \$(shell) is rejected" {
+  cat >>"$T/m.yaml" <<YAML
+  c1:
+    version: "1.0"
+    source: {url: "file://$T/ext.tar.gz", sha256: $SHA}
+    type: cmake
+    pg_majors: [17]
+    control: ext
+    trusted: false
+    license: PostgreSQL
+    copyright: ["Copyright (c) 2001, First Holder"]
+    cmake_args: '-DX=\$(shell id)'
+YAML
+  run build c1 --get_sources=1
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"c1 v17: cmake_args contains characters that are not allowed"* ]]
+}
+
 @test "a 404 dies naming ext, major and url" {
   rm "$T/ext.tar.gz"
   run build a --get_sources=1

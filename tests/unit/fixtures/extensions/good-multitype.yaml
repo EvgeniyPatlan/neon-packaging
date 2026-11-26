@@ -1,0 +1,29 @@
+extensions:
+  h3:
+    version: "4.1.3"
+    source: {url: https://example.invalid/h3.tar.gz, sha256: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa}
+    extra_sources:
+      - {url: https://example.invalid/h3-lib.tar.gz, sha256: bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb, dest: h3-lib, extract: true}
+    license: PostgreSQL
+    copyright: ["Copyright (c) 2026, Fixture Authors"]
+    type: cmake
+    pg_majors: [14, 15, 16, 17]
+    control: [h3, h3_postgis]
+    trusted: true
+    build_jobs: 4
+    install_component: pgsql
+    cmake_args: "-DFETCHCONTENT_SOURCE_DIR_H3=$(CURDIR)/h3-lib -DX=file://$(CURDIR)/a/b.zip"
+    per_major:
+      14:
+        cmake_args: "-DCMAKE_C_FLAGS=-Wno-error=int-conversion"
+  pg:
+    version: "3.3.3"
+    source: {url: https://example.invalid/pg.tar.gz, sha256: cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc}
+    license: PostgreSQL
+    copyright: ["Copyright (c) 2026, Fixture Authors"]
+    type: autotools
+    pg_majors: [14, 15, 16, 17]
+    control: pg
+    trusted: true
+    autogen: true
+    configure_args: "--with-sfcgal=/usr/bin/sfcgal-config"

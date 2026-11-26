@@ -67,7 +67,29 @@ def patch_probs($n):
   if type != "array" then ["patches: must be a list"]
   else [ .[] | select((isstr and (test("^compute/patches/[^/]+\\.patch$") or test("^overrides/\($n)/patches/[^/]+\\.patch$"))) | not)
          | "patches: \(tojson) must be compute/patches/*.patch or overrides/\($n)/patches/*.patch" ] end;
-def known: ["version","source","extra_sources","type","license","copyright","pg_majors","per_major","package","control",
+# cmake_args/configure_args land in debian/rules: only these characters, plus the literal $(CURDIR).
+def args_ok: isstr and (gsub("\\$\\(CURDIR\\)"; "") | test("\\A[-A-Za-z0-9_=./:,+@ ]*\\z"));
+def ident: isstr and test("^[A-Za-z_][A-Za-z0-9_]*$");
+# per-type fields: field name -> the one type allowing it
+def typefield: {cmake_args: "cmake", configure_args: "autotools", autogen: "autotools", install_component: "cmake"};
+def extra_probs($p):
+  if type != "array" then ["\($p): must be a list"]
+  else [ to_entries[] | .key as $i | .value
+         | (src_probs("\($p)[\($i)]")[]),
+           (if type != "object" then empty
+            elif (.dest | isstr and length > 0 and (startswith("/") | not) and (test("(^|/)\\.\\.(/|$)") | not)) then empty
+            else "\($p)[\($i)].dest: must be a relative path without .." end),
+           (if type == "object" and has("extract") and (.extract | type) != "boolean" then "\($p)[\($i)].extract: must be a boolean" else empty end) ] end;
+def field_probs($p; $t):
+  . as $o | [ typefield | to_entries[] | .key as $k | .value as $need
+              | select($o | has($k)) | select($t != $need)
+              | "\($p)\($k) requires type \($need)" ];
+# cmake_args / configure_args value checks (entry level and per_major)
+def args_probs($p):
+  [ ("cmake_args","configure_args") as $f | select(has($f))
+    | if (.[$f] | args_ok) then empty
+      else "\($p)\($f): only A-Za-z0-9_=./:,+@ - and space are allowed, plus the literal $(CURDIR) (got \(.[$f] | tojson))" end ];
+def known: ["cmake_args","configure_args","autogen","install_component","build_jobs","version","source","extra_sources","type","license","copyright","pg_majors","per_major","package","control",
             "must_have","trusted","release","make_args","build_depends","runtime_depends",
             "depends","patches","test","arch"];
 if (.extensions | type) != "object" then "<top>: extensions must be a map"
@@ -81,20 +103,23 @@ else
         (if ($e.version | isstr and test("^[0-9][A-Za-z0-9.+~]*$")) then empty
          else "version: must be a string matching ^[0-9][A-Za-z0-9.+~]*$" end),
         (if ($e | has("source")) then ($e.source | src_probs("source")[]) else "source: required" end),
-        (if ($e | has("extra_sources") | not) then empty
-         elif ($e.extra_sources | type) != "array" then "extra_sources: must be a list"
-         else ($e.extra_sources | to_entries[] | .key as $i | .value
-               | (src_probs("extra_sources[\($i)]")[]),
-                 (if (.dest | isstr and length > 0 and (startswith("/") | not) and (test("(^|/)\\.\\.(/|$)") | not)) then empty
-                  else "extra_sources[\($i)].dest: must be a relative path without .." end)) end),
+        (if ($e | has("extra_sources")) then ($e.extra_sources | extra_probs("extra_sources")[]) else empty end),
         (if ($e | has("license") | not) then "license: required"
          elif ($e.license | isstr) and ($lic | index($e.license)) != null then empty
          else "license: \($e.license | tojson) has no text in extensions/templates/licenses (one of \($lic | join(" ")))" end),
         (if ($e | has("copyright") | not) then "copyright: required (upstream holder lines)"
          else ($e.copyright | copyright_probs("copyright")[]) end),
-        (if $e.type == "pgxs" then empty
-         elif ($e | has("type")) then "type: \($e.type | tojson) not supported yet (only pgxs)"
+        (if (["pgxs","cmake","autotools"] | index($e.type)) != null then empty
+         elif ($e | has("type")) then "type: \($e.type | tojson) not supported (pgxs, cmake or autotools)"
          else "type: required" end),
+        ($e | field_probs(""; $e.type))[],
+        ($e | args_probs("")[]),
+        (if ($e | has("build_jobs")) and (($e.build_jobs | type) != "number" or ($e.build_jobs | floor) != $e.build_jobs
+                                          or $e.build_jobs < 1 or $e.build_jobs > 64)
+         then "build_jobs: must be an integer 1-64" else empty end),
+        (if ($e | has("autogen")) and (($e.autogen | type) != "boolean") then "autogen: must be a boolean" else empty end),
+        (if ($e | has("install_component")) and (($e.install_component | isstr and test("^[A-Za-z0-9_.-]+$")) | not)
+         then "install_component: must match ^[A-Za-z0-9_.-]+$" else empty end),
         (if ($e.pg_majors | type) == "array" and ($e.pg_majors | length) > 0
          then ($e.pg_majors[] | tostring | select(. as $m | $pgm | index($m) | not)
                | "pg_majors: \(.) is not one of \($pgm | join(" "))"),
@@ -106,8 +131,11 @@ else
                | (if ($pgm | index($k)) and (($e.pg_majors // []) | map(tostring) | index($k)) then empty
                   else "per_major.\($k): not in pg_majors" end),
                  (if ($v | type) != "object" then "per_major.\($k): must be a map"
-                  else ($v | keys[] | select(. as $f | ["version","source","patches","copyright"] | index($f) | not)
-                        | "per_major.\($k).\(.): not allowed (version, source, patches, copyright only)"),
+                  else ($v | keys[] | select(. as $f | ["version","source","patches","copyright","extra_sources","cmake_args","configure_args"] | index($f) | not)
+                        | "per_major.\($k).\(.): not allowed (version, source, patches, copyright, extra_sources, cmake_args, configure_args only)"),
+                       ($v | field_probs("per_major.\($k)."; $e.type))[],
+                       ($v | args_probs("per_major.\($k).")[]),
+                       (if ($v | has("extra_sources")) then ($v.extra_sources | extra_probs("per_major.\($k).extra_sources")[]) else empty end),
                        (if ($v | has("copyright")) then ($v.copyright | copyright_probs("per_major.\($k).copyright")[]) else empty end),
                        (if ($v | has("version")) and ($v.version | isstr and test("^[0-9][A-Za-z0-9.+~]*$") | not)
                         then "per_major.\($k).version: invalid" else empty end),
@@ -119,8 +147,13 @@ else
          elif ($e.control == null) then
            (if ($t.skip_create // "" | isstr and length > 0) then empty
             else "test.skip_create: required when control is null" end)
-         elif ($e.control | isstr and test("^[A-Za-z_][A-Za-z0-9_]*$")) then empty
-         else "control: must be an identifier or null" end),
+         elif ($e.control | ident) then empty
+         elif ($e.control | type) == "array" then
+           (if ($e.control | length) == 0 then "control: list must not be empty"
+            elif ($e.control | all(.[]; ident) | not) then "control: every list item must be an identifier (got \($e.control | tojson))"
+            elif ($e.control | unique | length) != ($e.control | length) then "control: duplicate entry in list"
+            else empty end)
+         else "control: must be an identifier, a list of identifiers, or null" end),
         (if ($e | has("arch")) and (["all","any"] | index($e.arch)) == null
          then "arch: must be all (no compiled code) or any (the default)" else empty end),
         (if ($e | has("must_have")) and (($e.must_have | type) != "boolean") then "must_have: must be a boolean" else empty end),
@@ -241,7 +274,7 @@ _ext_rows() {
         (($e.pg_majors // []) | map(tostring) | join(" ") | d),
         (($e.depends // []) | join(",") | d),
         (if $e.must_have == true then "1" else "0" end),
-        ($e.control | d),
+        ($e.control | if type == "array" then join(",") else . end | d),
         ($t.preload | d),
         ($t.skip_create | d) ] | @tsv' <<<"$json"
 }

@@ -4,16 +4,26 @@
 # Per entry (see extensions/lib/manifest.sh for the authoritative checks):
 #   version        string, Debian upstream version (quote it: "1.0")
 #   source         {url, sha256}; sha256 is of the downloaded file
-#   extra_sources  [{url, sha256, dest}]; dest is relative to the source root
-#   type           pgxs (only supported type)
+#   extra_sources  [{url, sha256, dest, extract?}]; dest is relative to the source root. With
+#                  extract: true the .tar.gz is unpacked into the directory dest (top level
+#                  stripped; absolute, .. and escaping-link members are refused)
+#   type           pgxs | cmake | autotools
+#   cmake_args     (cmake only) string; only A-Za-z0-9_=./:,+@ - and space, plus the literal
+#                  $(CURDIR) token; per_major.NN.cmake_args REPLACES the base value
+#   configure_args (autotools only) string, same character rules as cmake_args
+#   autogen        (autotools only) bool, run ./autogen.sh before configure
+#   install_component  (cmake only) ^[A-Za-z0-9_.-]+$, passed to cmake --install --component
+#   build_jobs     integer 1-64, caps build parallelism
 #   copyright      upstream holder lines, verbatim from the LICENSE/COPYRIGHT file at this
 #                  version (no e-mail addresses); per_major may override them
 #   license        short license name of the upstream sources at this version; must have a
 #                  DEP-5 text in extensions/templates/licenses/ (rendered into debian/copyright)
 #   pg_majors      subset of PG_MAJORS (common/versions.sh)
-#   per_major      {NN: {version?, source?, patches?, copyright?}} deep-merged for major NN
+#   per_major      {NN: {version?, source?, patches?, copyright?, extra_sources?, cmake_args?,
+#                  configure_args?}} shallow-merged over the base entry for major NN
 #   package        default: name lowercased, _ -> -
-#   control        extension control name, or null (then test.skip_create is required)
+#   control        extension control name, a non-empty list of them (one package, several
+#                  controls), or null (then test.skip_create is required)
 #   must_have      default false
 #   trusted        append "trusted = true" to the installed .control
 #   release        int, default DEB_RELEASE_EXT
