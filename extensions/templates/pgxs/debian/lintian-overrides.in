@@ -1,2 +1,5 @@
 # Installed under /opt/neon/v@PG_MAJOR@ by design (never /usr).
 dir-or-file-in-opt
+# Modules find /opt/neon/v@PG_MAJOR@/lib through the RUNPATH PGXS links in,
+# because the prefix is not in the default linker path.
+custom-library-search-path

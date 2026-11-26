@@ -68,8 +68,14 @@ for n in ${names//,/ }; do
   p="neon-postgresql-$nn-${n//_/-}"
   case "$phase" in
     src) printf 'PRODUCT=%s\nVERSION=1.0\nRELEASE=1\n' "$p" >"$FAKE_B/extensions/$n-$nn.properties" ;;
-    deb) echo "$p" >"$FAKE_B/deb/${p}_1.0-1.trixie_amd64.deb"
-      echo "$p" >"$FAKE_B/deb/${p}-dbgsym_1.0-1.trixie_amd64.deb" ;;
+    deb)
+      # "ARCHALL name": an arch: all package, so no dbgsym
+      if grep -qx "ARCHALL $n" "$FAKE_T/failspec"; then
+        echo "$p" >"$FAKE_B/deb/${p}_1.0-1.trixie_all.deb"
+      else
+        echo "$p" >"$FAKE_B/deb/${p}_1.0-1.trixie_amd64.deb"
+        echo "$p" >"$FAKE_B/deb/${p}-dbgsym_1.0-1.trixie_amd64.deb"
+      fi ;;
   esac
   # "PARTIAL NN PHASE": the container dies after the first name
   if ((partial)); then exit 1; fi
@@ -593,4 +599,14 @@ FAKE
   run grep -c '^docker commit' "$T/calls"
   [ "$output" = 0 ]
   grep -q '^docker rm -f neon-pkg-deps-' "$T/calls"
+}
+
+@test "an arch: all package (no dbgsym) is collected, listed and stamped" {
+  echo "ARCHALL hypopg" >"$T/failspec"
+  run_ext --pg_majors=17
+  [ "$status" -eq 0 ]
+  [ ! -s "$B/extensions/known_gaps.tsv" ]
+  grep -qx neon-postgresql-17-hypopg "$B/extensions/built-17.list"
+  grep -qx "$B/deb/neon-postgresql-17-hypopg_1.0-1.trixie_all.deb" "$B/.stamps/extensions"
+  [ "$(tail -n +2 "$B/.stamps/ext/hypopg-17")" = "$B/deb/neon-postgresql-17-hypopg_1.0-1.trixie_all.deb" ]
 }

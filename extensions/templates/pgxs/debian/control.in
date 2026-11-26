@@ -8,8 +8,9 @@ Rules-Requires-Root: no
 @HOMEPAGE_LINE@
 
 Package: @PRODUCT@
-Architecture: any
+Architecture: @ARCH@
 Depends: neon-postgresql-@PG_MAJOR@ (>= ${neon:PgMinor}), @EXT_DEPS@@RUNTIME_DEPS@${shlibs:Depends}, ${misc:Depends}
 Description: @NAME@ extension for Neon PostgreSQL @PG_MAJOR@
- The @NAME@ @VERSION@ PostgreSQL extension, built against the Neon PostgreSQL
- @PG_MAJOR@ packages and installed under /opt/neon/v@PG_MAJOR@.
+ The @NAME@ PostgreSQL extension,
+ version @VERSION@, built against the Neon
+ PostgreSQL @PG_MAJOR@ packages and installed under /opt/neon/v@PG_MAJOR@.

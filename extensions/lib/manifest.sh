@@ -69,7 +69,7 @@ def patch_probs($n):
          | "patches: \(tojson) must be compute/patches/*.patch or overrides/\($n)/patches/*.patch" ] end;
 def known: ["version","source","extra_sources","type","license","copyright","pg_majors","per_major","package","control",
             "must_have","trusted","release","make_args","build_depends","runtime_depends",
-            "depends","patches","test"];
+            "depends","patches","test","arch"];
 if (.extensions | type) != "object" then "<top>: extensions must be a map"
 else
   .extensions as $x
@@ -121,6 +121,8 @@ else
             else "test.skip_create: required when control is null" end)
          elif ($e.control | isstr and length > 0) then empty
          else "control: must be a string or null" end),
+        (if ($e | has("arch")) and (["all","any"] | index($e.arch)) == null
+         then "arch: must be all (no compiled code) or any (the default)" else empty end),
         (if ($e | has("must_have")) and (($e.must_have | type) != "boolean") then "must_have: must be a boolean" else empty end),
         (if ($e.trusted | type) != "boolean" then "trusted: required boolean" else empty end),
         (if ($e | has("release")) and (($e.release | type) != "number" or ($e.release | floor) != $e.release)

@@ -53,6 +53,7 @@ extensions:
     package: bee
     control: b
     trusted: false
+    arch: all
     license: MIT
     copyright: ["Copyright (c) 2016 B Author"]
     depends: [a]
@@ -535,4 +536,50 @@ fake_install() {
   grep -qF "sed -nE 's/^([0-9]+:)?([0-9]+)\\.([0-9]+).*/\\1\\2.\\3/p'" "$T/debian/rules"
   run sed -nE 's/^([0-9]+:)?([0-9]+)\.([0-9]+).*/\1\2.\3/p' <<<"garbage"
   [ -z "$output" ]
+}
+
+@test "control: Architecture is any by default and all for arch: all" {
+  render a
+  grep -qx 'Architecture: any' "$T/debian/control"
+  rm -rf "$T/debian"
+  render b
+  grep -qx 'Architecture: all' "$T/debian/control"
+}
+
+@test "an arch other than all or any is rejected" {
+  sed -i 's/    arch: all/    arch: amd64/' "$T/m.yaml"
+  run build b --get_sources=1
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"arch"* ]]
+}
+
+@test "control: no Description line over 80 columns, even with a long name and version" {
+  sed -i 's/version: "2.0"/version: "10.20.30+git0123456789abcdef"/; s/^  b:$/  pgauditlogtofile_xy:/' "$T/m.yaml"
+  render pgauditlogtofile_xy
+  run awk '/^Description:/ { d = 1 } d && !/^(Description:| )/ { d = 0 } d && length > 80' "$T/debian/control"
+  [ -z "$output" ]
+  grep -q '^ .*/opt/neon/v17' "$T/debian/control"
+  grep -q '10.20.30+git0123456789abcdef' "$T/debian/control"
+}
+
+@test "lintian override: custom-library-search-path, with a comment saying why" {
+  render a
+  o="$T/debian/neon-postgresql-17-a.lintian-overrides"
+  grep -qx 'custom-library-search-path' "$o"
+  grep -B1 -x 'custom-library-search-path' "$o" | head -n1 | grep -q '^# '
+}
+
+@test "install_product_debs replaces every earlier deb of the product (an arch change too), nothing else" {
+  source "$B"
+  PRODUCT=neon-postgresql-17-pgjwt
+  mkdir -p "$T/new" "$T/deb"
+  : >"$T/new/${PRODUCT}_0.2-1.trixie_all.deb"
+  for f in "${PRODUCT}_0.2-1.trixie_amd64.deb" "${PRODUCT}-dbgsym_0.2-1.trixie_amd64.deb" \
+    "${PRODUCT}_0.1-1.trixie_amd64.deb" neon-postgresql-17-pgjwtx_1-1.trixie_amd64.deb \
+    neon-postgresql-16-pgjwt_0.2-1.trixie_amd64.deb; do
+    : >"$T/deb/$f"
+  done
+  install_product_debs "$T/new" "$T/deb"
+  [ "$(ls "$T/deb" | sort | paste -sd' ')" = \
+    "neon-postgresql-16-pgjwt_0.2-1.trixie_amd64.deb neon-postgresql-17-pgjwt_0.2-1.trixie_all.deb neon-postgresql-17-pgjwtx_1-1.trixie_amd64.deb" ]
 }

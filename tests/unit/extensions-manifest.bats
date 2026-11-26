@@ -29,7 +29,7 @@ setup() {
     test-not-map:test dup-major:pg_majors dup-package:package bad-url:source.url \
     bad-url-dollar:source.url bad-url-newline:source.url no-license:license bad-license:license \
     no-copyright:copyright empty-copyright:copyright blank-copyright:copyright \
-    email-copyright:copyright string-copyright:copyright; do
+    email-copyright:copyright string-copyright:copyright bad-arch:arch; do
     f="${pair%%:*}"
     field="${pair##*:}"
     run ext_validate "$FX/$f.yaml"
@@ -295,4 +295,13 @@ setup() {
   [ "$(jq -r '.copyright[0]' <<<"$output")" = "Copyright (c) 2012-2024, NIPPON TELEGRAPH AND TELEPHONE CORPORATION" ]
   run ext_entry_json "$M" pg_partman 17
   [ "$(jq -c .runtime_depends <<<"$output")" = '["python3","python3-psycopg2"]' ]
+}
+
+@test "the real manifest: arch is all exactly for the entries that ship no shared object" {
+  local n arch all=()
+  while IFS=$'\t' read -r n _; do
+    arch="$(ext_entry_json "$M" "$n" 17 | jq -r '.arch // "any"')"
+    [[ "$arch" == any ]] || all+=("$n:$arch")
+  done < <(ext_plan "$M" all)
+  [ "${all[*]}" = "pgjwt:all pgtap:all" ]
 }

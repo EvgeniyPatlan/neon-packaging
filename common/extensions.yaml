@@ -24,6 +24,7 @@
 #                  (paths are relative to the repo's extensions/ dir for overrides/, and to the
 #                  neon checkout for compute/patches/)
 #   test           {preload: "a,b", skip_create: "<reason>"}
+#   arch           any (default) or all (pure SQL, no shared object: no dbgsym package)
 extensions:
   pgvector:
     version: "0.8.0"
@@ -129,6 +130,7 @@ extensions:
     # Pure SQL; its control requires pgcrypto, a contrib in neon-postgresql-NN.
     control: pgjwt
     trusted: true
+    arch: all
 
   hypopg:
     version: "1.4.1"
@@ -190,6 +192,8 @@ extensions:
     pg_majors: [14, 15, 16, 17]
     control: pgtap
     trusted: true
+    # Pure SQL (and plpgsql): no shared object.
+    arch: all
     # The Makefile generates sql/pgtap*.sql with perl.
     build_depends: [perl]
 

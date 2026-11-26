@@ -69,7 +69,7 @@ ext_die() { die "$EXT_NAME v$PG_MAJOR: $*"; }
 entry_field() { jq -r "$1" <<<"$ENTRY"; }
 
 # load_entry -> sets ENTRY (merged manifest entry for this major), PKG, PRODUCT,
-# VERSION, RELEASE, CONTROL, TRUSTED, MAKE_ARGS. Needs init_names. The manifest
+# VERSION, RELEASE, CONTROL, TRUSTED, MAKE_ARGS, DEB_ARCH. Needs init_names. The manifest
 # is trusted but its values end up in debian/rules and file paths, so the ones
 # that matter are checked again here.
 load_entry() {
@@ -92,11 +92,13 @@ load_entry() {
   TRUSTED="$(entry_field '.trusted | if type == "boolean" then tostring else "invalid" end')"
   MAKE_ARGS="$(entry_field '.make_args // ""')"
   LICENSE="$(entry_field '.license // empty')"
+  DEB_ARCH="$(entry_field '.arch // "any" | tostring')"
 
   [[ "$TRUSTED" != invalid ]] || ext_die "trusted must be a boolean (true or false), got $(entry_field '.trusted | tojson')"
   [[ "$(entry_field '.type')" == pgxs ]] || ext_die "unsupported type '$(entry_field '.type')' (only pgxs)"
   [[ "$VERSION" =~ ^[0-9][A-Za-z0-9.+~]*$ ]] || ext_die "invalid version '$VERSION'"
   [[ "$RELEASE" =~ ^[0-9]+$ ]] || ext_die "invalid release '$RELEASE'"
+  [[ "$DEB_ARCH" == all || "$DEB_ARCH" == any ]] || ext_die "arch must be all or any, got '$DEB_ARCH'"
   [[ -n "$LICENSE" ]] || ext_die "license is required (one of: $(find "$LICENSE_DIR" -mindepth 1 -maxdepth 1 -type f -printf '%f ' | sort))"
   [[ "$LICENSE" =~ ^[A-Za-z0-9][A-Za-z0-9.+-]*$ && -f "$LICENSE_DIR/$LICENSE" ]] ||
     ext_die "license '$LICENSE' has no text in $LICENSE_DIR"
@@ -312,7 +314,7 @@ render_debian() {
   render_template "$TEMPLATE_DIR" "$tmp" "PRODUCT=$PRODUCT" "PG_MAJOR=$PG_MAJOR" \
     "NAME=$EXT_NAME" "VERSION=$VERSION" "MAINTAINER=$MAINTAINER" \
     "SOURCE_URL=$(entry_field '.source.url')" "HOMEPAGE_LINE=$(homepage_line)" "BUILD_DEPS=$build_deps" \
-    "LICENSE=$LICENSE" \
+    "LICENSE=$LICENSE" "ARCH=$DEB_ARCH" \
     "EXT_DEPS=$ext_deps" "RUNTIME_DEPS=$runtime_deps" "MAKE_ARGS=$MAKE_ARGS" \
     "TRUSTED_STEP=$(trusted_step)"
   # an empty HOMEPAGE_LINE leaves two blank lines between the stanzas: squeeze them
@@ -337,6 +339,18 @@ export_maintainer() {
   DEBEMAIL="${MAINTAINER##*<}"
   DEBEMAIL="${DEBEMAIL%>}"
   export DEBFULLNAME DEBEMAIL
+}
+
+# install_product_debs SRCDIR DEBDIR -> moves SRCDIR/*.deb into DEBDIR after
+# removing every earlier PRODUCT deb there (any version or architecture, its
+# dbgsym too). Otherwise a same-version rebuild that changes the architecture
+# (arch: any -> all) would leave the old deb beside the new one, and the stage
+# would record both.
+install_product_debs() {
+  local src="$1" dest="$2"
+  mkdir -p "$dest"
+  rm -f "$dest/${PRODUCT}"_*.deb "$dest/${PRODUCT}"-dbgsym_*.deb
+  mv -f "$src"/*.deb "$dest/"
 }
 
 build_src_deb() {
@@ -389,8 +403,7 @@ build_deb() {
       -v "$(deb_version "$upstream" "$release" "$OS_NAME")" "Build for $OS_NAME."
     dpkg-buildpackage -b -us -uc -jauto
   )
-  mkdir -p "$WORKDIR/deb"
-  mv -f "$bdir"/*.deb "$WORKDIR/deb/"
+  install_product_debs "$bdir" "$WORKDIR/deb"
   refresh_local_repo "$WORKDIR/deb" "$WORKDIR/repo"
   log_info "binary packages in $WORKDIR/deb"
 }
