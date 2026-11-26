@@ -300,6 +300,44 @@ link_tar() {
   [ "$(cat "$T"/neon-postgresql-17-x-1.0/vendor/lib/v/v3/community/f)" = z ]
 }
 
+# extract_refused NAME MEMBER: get_sources dies naming MEMBER and leaves no orig tarball,
+# no properties and no extraction directory behind
+extract_refused() {
+  extract_manifest "$T/$1.tar.gz"
+  run build x --get_sources=1
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"x v17: unsafe member $2 in file://$T/$1.tar.gz"* ]]
+  [ -z "$(ls "$W"/source_tarball 2>/dev/null)" ]
+  [ -z "$(ls "$W"/extensions 2>/dev/null)" ]
+  [ -z "$(find "$W" -name '.extract-*' 2>/dev/null)" ]
+}
+
+@test "extract: a chain of in-tree-looking symlinks that escapes dest dies as unsafe" {
+  # s resolves to dest itself; x -> s/../../.. then climbs three levels above dest
+  link_tar ch 'mkdir -p a/b/c/d; ln -s ../../../.. a/b/c/d/s; ln -s s/../../.. a/b/c/d/x'
+  extract_refused ch lib-9/a/b/c/d/x
+}
+
+@test "extract: an owner name with spaces cannot shift the listed member name" {
+  link_tar un 'mkdir a; ln -s ../../../../../x a/l' --owner='1 2 3 4 p/q/r/s'
+  extract_refused un lib-9/a/l
+}
+
+@test "extract: lib-9/./d/f below the symlink lib-9/d dies as unsafe" {
+  link_tar bd 'mkdir e z; ln -s e d; printf z >z/f' --sort=name --transform 's,^lib-9/z/f$,lib-9/./d/f,'
+  extract_refused bd lib-9/./d/f
+}
+
+@test "extract: a hardlink whose target runs through a symlink dies as unsafe" {
+  link_tar hs 'mkdir -p a d; ln -s .. a/s; printf z >d/f; ln d/f h' --sort=name --transform 's,^lib-9/d/f$,lib-9/a/s/d/f,RS'
+  extract_refused hs lib-9/h
+}
+
+@test "extract: a FIFO member dies as unsafe" {
+  link_tar ff 'mkfifo p'
+  extract_refused ff lib-9/p
+}
+
 @test "extract: a hardlink with an absolute target dies as unsafe" {
   link_tar ha 'printf z >a; ln a b' --sort=name --transform 's,^lib-9/a$,/etc/passwd,RS'
   extract_manifest "$T/ha.tar.gz"

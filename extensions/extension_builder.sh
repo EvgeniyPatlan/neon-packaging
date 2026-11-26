@@ -189,59 +189,123 @@ fetch_verified() {
   fi
 }
 
-# symlink_escapes NAME TARGET -> 0 when the relative symlink NAME -> TARGET, resolved
-# lexically from NAME's directory, leaves the tree below NAME's top-level component
-# (the one --strip-components=1 removes), i.e. points outside dest.
-symlink_escapes() {
-  local name="$1" target="$2" c
-  local -a parts=() path=()
-  IFS=/ read -r -a parts <<<"${name%/*}/$target"
-  # parts[0] is the stripped top level; the link's own name was replaced by its target.
-  for c in "${parts[@]:1}"; do
-    case "$c" in
-      "" | .) ;;
-      ..) ((${#path[@]} > 0)) || return 0; unset 'path[-1]' ;;
-      *) path+=("$c") ;;
-    esac
+# norm_member NAME -> sets NORM to NAME without empty and "." components (a/./b//c/ -> a/b/c)
+norm_member() {
+  local c
+  local -a parts=()
+  NORM=""
+  IFS=/ read -r -a parts <<<"$1"
+  for c in "${parts[@]}"; do
+    [[ -z "$c" || "$c" == . ]] || NORM+="${NORM:+/}$c"
+  done
+}
+
+# below_link NAME -> 0 when a proper prefix of the normalised NAME is a symlink member
+# (uses the caller's links map)
+below_link() {
+  local p="" c
+  local -a parts=()
+  [[ -n "$1" ]] || return 1
+  IFS=/ read -r -a parts <<<"$1"
+  for c in "${parts[@]:0:${#parts[@]}-1}"; do
+    p+="${p:+/}$c"
+    [[ -z "${links[$p]:-}" ]] || return 0
   done
   return 1
 }
 
-# (listed with -P so tar shows link targets raw instead of stripping a leading / or ../)
-# check_tar_members TARBALL URL -> dies "unsafe member M in URL" for an absolute member, a ..
-# component, a hardlink whose target is absolute or contains .., a symlink whose target is
-# absolute or (resolved from its directory) points outside dest, or a member below a symlink.
+# check_tar_members TARBALL URL -> listing checks before extraction; dies "unsafe member M in
+# URL" for: a type other than file, directory, symlink or hardlink; an absolute name or a ..
+# component; an absolute symlink or hardlink target; a hardlink target with ..; a name or
+# hardlink target below a symlink member; a name or target containing the listing's separator.
+# Fills the caller's link_raw map (stripped path -> listed name) for check_extracted_links.
+# Relative symlink targets with .. are left to the physical check after extraction.
+# (-P: raw names and targets; --numeric-owner: an owner name cannot add fields to the line.)
 check_tar_members() {
-  local file="$1" url="$2" listing perm rest name target sep="" m
-  local -a names=() links=()
-  listing="$(tar -tPzvf "$file")" || ext_die "cannot list $url"
+  local file="$1" url="$2" listing perm rest name target sep m
+  local -A links=()
+  local -a names=() hard=()
+  listing="$(tar -tPzvf "$file" --numeric-owner)" || ext_die "cannot list $url"
   while IFS=' ' read -r perm _ _ _ _ rest; do
     [[ -n "$perm" ]] || continue
     name="$rest" target="" sep=""
     case "$perm" in
+      -* | d*) ;;
       l*) name="${rest%% -> *}" target="${rest#* -> }"; sep=" -> " ;;
       h*) name="${rest%% link to *}" target="${rest#* link to }"; sep=" link to " ;;
+      *) ext_die "unsafe member $rest in $url" ;;
     esac
     # A name or target containing the separator makes the split ambiguous: refuse it.
     if [[ -n "$target" && "$target" == *"$sep"* ]]; then ext_die "unsafe member $rest in $url"; fi
-    if [[ "$name" == /* || "$name" =~ (^|/)\.\.(/|$) ]]; then ext_die "unsafe member $name in $url"; fi
+    norm_member "$name"
+    if [[ "$name" == /* || "/$NORM/" == */../* ]]; then ext_die "unsafe member $name in $url"; fi
     if [[ -n "$target" && "$target" == /* ]]; then ext_die "unsafe member $name in $url"; fi
+    names+=("$NORM" "$name")
     case "$perm" in
-      l*) if [[ "$target" == *..* ]] && symlink_escapes "$name" "$target"; then
-            ext_die "unsafe member $name in $url"
-          fi
-          links+=("${name%/}") ;;
-      h*) if [[ "$target" == *..* ]]; then ext_die "unsafe member $name in $url"; fi ;;
+      l*) links[$NORM]=1; link_raw[${NORM#*/}]="$name" ;;
+      h*) norm_member "$target"
+          if [[ "/$NORM/" == */../* ]]; then ext_die "unsafe member $name in $url"; fi
+          hard+=("$NORM" "$name") ;;
     esac
-    names+=("$name")
   done <<<"$listing"
-  # A member written through a symlinked directory would land where the link points,
-  # which the lexical check above does not follow.
-  for m in "${links[@]}"; do
-    for name in "${names[@]}"; do
-      if [[ "$name" == "$m/"* ]]; then ext_die "unsafe member $name in $url"; fi
-    done
+  # A member (or hardlink source) reached through a symlinked directory would land where the
+  # link points: refuse it whatever the spelling (a/./l/f, a//l/f).
+  for ((m = 0; m < ${#names[@]}; m += 2)); do
+    if below_link "${names[m]}"; then ext_die "unsafe member ${names[m + 1]} in $url"; fi
   done
+  for ((m = 0; m < ${#hard[@]}; m += 2)); do
+    if below_link "${hard[m]}"; then ext_die "unsafe member ${hard[m + 1]} in $url"; fi
+  done
+}
+
+# check_extracted_links DIR -> 0 when every symlink under DIR resolves physically (chains
+# followed, realpath -m) to DIR or below it and DIR holds only files, directories and symlinks;
+# else prints the offending path relative to DIR and returns 1.
+check_extracted_links() {
+  local dir="$1" root l r
+  root="$(realpath "$dir")" || return 1
+  while IFS= read -r -d '' l; do
+    r="$(realpath -m -- "$l" 2>/dev/null)" || r=""
+    if [[ "$r" != "$root" && "$r" != "$root/"* ]]; then
+      printf '%s\n' "${l#"$dir"/}"
+      return 1
+    fi
+  done < <(find "$dir" -type l -print0)
+  l="$(find "$dir" -mindepth 1 ! -type f ! -type d ! -type l -print -quit)"
+  if [[ -n "$l" ]]; then printf '%s\n' "${l#"$dir"/}"; return 1; fi
+}
+
+# extract_extra TARBALL URL STAGE DEST -> unpacks TARBALL (top level stripped) into STAGE/DEST,
+# which must not exist yet or be an empty directory. Listing checks first; then the tree is
+# extracted into a fresh directory in STAGE and every symlink is verified physically, before
+# and after the move to DEST (a link that climbs out and back in through the temporary
+# directory's own name would only break after the move). Any violation removes the tree and
+# dies "unsafe member M in URL".
+extract_extra() {
+  local file="$1" url="$2" stage="$3" dest="$4" tmp out bad
+  local -A link_raw=()
+  check_tar_members "$file" "$url"
+  out="$stage/$dest"
+  case "$(realpath -m -- "$out")/" in "$(realpath "$stage")"/?*) ;; *) ext_die "extra source dest $dest leaves the source tree" ;; esac
+  if [[ -L "$out" || (-e "$out" && ! -d "$out") ]] || { [[ -d "$out" ]] && [[ -n "$(ls -A "$out")" ]]; }; then
+    ext_die "extra source dest $dest already exists"
+  fi
+  tmp="$(mktemp -d "$stage/.extract-XXXXXX")"
+  if ! tar -xzf "$file" -C "$tmp" --strip-components=1 --no-same-owner; then
+    rm -rf "$tmp"
+    ext_die "cannot extract $url"
+  fi
+  if ! bad="$(check_extracted_links "$tmp")"; then
+    rm -rf "$tmp"
+    ext_die "unsafe member ${link_raw[$bad]:-$bad} in $url"
+  fi
+  rm -rf "$out"
+  mkdir -p "$(dirname "$out")"
+  mv "$tmp" "$out"
+  if ! bad="$(check_extracted_links "$out")"; then
+    rm -rf "$out"
+    ext_die "unsafe member ${link_raw[$bad]:-$bad} in $url"
+  fi
 }
 
 # stage_patches STAGE -> copies the entry's patches into STAGE/debian/patches with a series
@@ -312,10 +376,7 @@ get_sources() {
     file="$dl/extra-$i"
     fetch_verified "$url" "$sha" "$file"
     if [[ "$(entry_field ".extra_sources[$i].extract // false")" == true ]]; then
-      check_tar_members "$file" "$url"
-      mkdir -p "$stage/$dest"
-      tar -xzf "$file" -C "$stage/$dest" --strip-components=1 --no-same-owner ||
-        ext_die "cannot extract $url"
+      extract_extra "$file" "$url" "$stage" "$dest"
       rm -f "$file"
     else
       mkdir -p "$stage/$(dirname "$dest")"
