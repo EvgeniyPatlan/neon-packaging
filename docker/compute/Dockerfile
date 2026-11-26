@@ -5,6 +5,9 @@ ARG DEBIAN_SLIM_IMAGE=debian:trixie-slim
 FROM ${DEBIAN_SLIM_IMAGE}
 
 ARG PG_MAJOR
+# The extension packages built for this major (extensions/built-NN.list),
+# space separated; empty for none.
+ARG EXT_PACKAGES=""
 ENV DEBIAN_FRONTEND=noninteractive
 
 # The repo is bind-mounted, so no deb lands in a layer; at most the empty mount
@@ -15,7 +18,7 @@ RUN --mount=type=bind,source=repo,target=/tmp/repo \
  && apt-get update \
  && apt-get install -y --no-install-recommends \
       "neon-postgresql-${PG_MAJOR}" "neon-postgresql-${PG_MAJOR}-neon" \
-      neon-compute-tools locales ca-certificates \
+      neon-compute-tools locales ca-certificates ${EXT_PACKAGES} \
  && rm -f /etc/apt/sources.list.d/neon-local.list \
  && apt-get clean \
  && rm -rf /var/lib/apt/lists/*

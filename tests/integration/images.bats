@@ -56,6 +56,11 @@ setup_file() {
   done
 }
 
+@test "compute image ships the built extension packages" {
+  run docker run --rm --entrypoint dpkg "$P/compute-node-v17:$V" -l neon-postgresql-17-pgvector
+  [ "$status" -eq 0 ]
+}
+
 @test "compute image has compute_ctl as entrypoint and neon extension files" {
   run docker image inspect --format '{{json .Config.Entrypoint}} {{.Config.User}}' "$P/compute-node-v17:$V"
   [ "$status" -eq 0 ]

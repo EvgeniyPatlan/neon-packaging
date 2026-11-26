@@ -338,6 +338,15 @@ ext_write_level1() {
   add_output "$f"
 }
 
+# ext_image_packages NN -> the packages of built-NN.list on one line, space
+# separated (the compute image of major NN installs them); empty without a list
+ext_image_packages() {
+  local list="$BUILDDIR/extensions/built-$1.list" pkgs=()
+  [[ -f "$list" ]] || return 0
+  mapfile -t pkgs < <(grep -v '^$' "$list")
+  echo "${pkgs[*]}"
+}
+
 # ext_image_debs -> for each effective major with a built-NN.list: the list and
 # the repo/ deb of each package it names (consumed by the images stage)
 ext_image_debs() {

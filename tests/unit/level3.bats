@@ -126,21 +126,87 @@ P
   [ "$h1" != "$h2" ]
 }
 
-@test "strip_third_party_preloads drops pg_cron, timescaledb and the ulid step" {
+# upstream_compose_fixture DIR -> the two upstream files the strip rewrites
+upstream_compose_fixture() {
+  mkdir -p "$1/compute_wrapper/var/db/postgres/configs" "$1/compute_wrapper/shell"
+  echo '"value": "neon,pg_cron,timescaledb,pg_stat_statements",' >"$1/compute_wrapper/var/db/postgres/configs/config.json"
+  printf '%s\n' 'a=1' 'sed -i "s|${shared_libraries}|${shared_libraries},${ulid_extension}|" ${CONFIG_FILE}' 'b=2' >"$1/compute_wrapper/shell/compute.sh"
+}
+
+@test "strip_third_party_preloads with empty KEEP drops pg_cron, timescaledb and the ulid step" {
   local d="$T/c"
-  mkdir -p "$d/compute_wrapper/var/db/postgres/configs" "$d/compute_wrapper/shell"
-  echo '"value": "neon,pg_cron,timescaledb,pg_stat_statements",' >"$d/compute_wrapper/var/db/postgres/configs/config.json"
-  printf '%s\n' 'a=1' 'sed -i "s|${shared_libraries}|${shared_libraries},${ulid_extension}|" ${CONFIG_FILE}' 'b=2' >"$d/compute_wrapper/shell/compute.sh"
-  strip_third_party_preloads "$d"
+  upstream_compose_fixture "$d"
+  strip_third_party_preloads "$d" ""
   grep -q '"neon,pg_stat_statements"' "$d/compute_wrapper/var/db/postgres/configs/config.json"
   [ "$(cat "$d/compute_wrapper/shell/compute.sh")" = "$(printf 'a=1\nb=2')" ]
 }
 
-@test "strip_third_party_preloads fails when upstream changed shape" {
+@test "strip_third_party_preloads keeps the KEEP libraries in upstream order" {
   local d="$T/c"
-  mkdir -p "$d/compute_wrapper/var/db/postgres/configs" "$d/compute_wrapper/shell"
-  echo '"value": "neon",' >"$d/compute_wrapper/var/db/postgres/configs/config.json"
-  : >"$d/compute_wrapper/shell/compute.sh"
-  run strip_third_party_preloads "$d"
-  [ "$status" -ne 0 ]
+  upstream_compose_fixture "$d"
+  strip_third_party_preloads "$d" pg_cron
+  grep -q '"neon,pg_cron,pg_stat_statements"' "$d/compute_wrapper/var/db/postgres/configs/config.json"
+  [ "$(cat "$d/compute_wrapper/shell/compute.sh")" = "$(printf 'a=1\nb=2')" ]
+  upstream_compose_fixture "$d"
+  strip_third_party_preloads "$d" "timescaledb pg_cron"
+  grep -q '"neon,pg_cron,timescaledb,pg_stat_statements"' "$d/compute_wrapper/var/db/postgres/configs/config.json"
+}
+
+# ext_fixture DIR -> an extensions stage output dir: level1.list, and
+# built-NN.list with pg_cron built for 17 only
+ext_fixture() {
+  mkdir -p "$1"
+  printf '%s\n' 'online_advisor majors=17' 'pg_cron preload=pg_cron majors=17' 'vector majors=16,17' \
+    'pgaudit preload=pgaudit majors=16,17' 'pgauditlogtofile preload=pgaudit,pgauditlogtofile majors=16,17' \
+    'unit' >"$1/level1.list"
+  printf '%s\n' neon-postgresql-16-pgvector neon-postgresql-16-pgaudit neon-postgresql-16-unit >"$1/built-16.list"
+  printf '%s\n' neon-postgresql-17-online-advisor neon-postgresql-17-pg-cron neon-postgresql-17-pgvector \
+    neon-postgresql-17-pgaudit neon-postgresql-17-unit >"$1/built-17.list"
+}
+
+@test "level3_keep_preloads names pg_cron only for a major that built it" {
+  ext_fixture "$T/ext"
+  [ "$(level3_keep_preloads 17 "$T/ext")" = pg_cron ]
+  [ -z "$(level3_keep_preloads 16 "$T/ext")" ]
+  [ -z "$(level3_keep_preloads 15 "$T/ext")" ]
+}
+
+@test "level3 expected cases add one ext case per extension valid for the major" {
+  ext_fixture "$T/ext"
+  run level3_expected_cases "16 17" "$T/ext"
+  [ "$status" -eq 0 ]
+  [ "$output" = "$(printf '%s\n' ports images v16:up v16:write-read v16:extension v16:ext:vector v16:ext:unit \
+    v17:up v17:write-read v17:extension v17:ext:online_advisor v17:ext:pg_cron v17:ext:vector v17:ext:unit)" ]
+  [[ "$output" != *v16:ext:online_advisor* && "$output" != *ext:pgaudit* ]]
+}
+
+@test "level3 ext cases skip a pg_cron preload on a major without pg_cron" {
+  ext_fixture "$T/ext"
+  echo 'pg_cron preload=pg_cron majors=16,17' >"$T/ext/level1.list"
+  run level3_ext_cases 16 "$T/ext"
+  [ "$status" -eq 0 ]
+  [ -z "$output" ]
+  [ "$(level3_ext_cases 17 "$T/ext")" = pg_cron ]
+}
+
+@test "level3 ext cases are none without an extensions list" {
+  run level3_ext_cases 17 "$T/nope"
+  [ "$status" -eq 0 ]
+  [ -z "$output" ]
+}
+
+@test "stage test-l3 hash follows the extensions level1.list" {
+  BA="$ROOT/build-all.sh"
+  mkdir -p "$T/extensions"
+  echo 'vector' >"$T/extensions/level1.list"
+  h1="$("$BA" --builddir="$T" --hash_of=test-l3)"
+  echo 'unit' >>"$T/extensions/level1.list"
+  h2="$("$BA" --builddir="$T" --hash_of=test-l3)"
+  [ "$h1" != "$h2" ]
+  grep -q 'tests/lib/level1-lists.sh' <<<"$(sed -n '/^stage_files()/,/^}/p' "$BA")"
+}
+
+@test "the compute Dockerfile installs EXT_PACKAGES with the neon packages" {
+  grep -q '^ARG EXT_PACKAGES=""$' "$ROOT/docker/compute/Dockerfile"
+  grep -q 'neon-compute-tools locales ca-certificates ${EXT_PACKAGES}' "$ROOT/docker/compute/Dockerfile"
 }

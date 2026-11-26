@@ -44,7 +44,7 @@ stage_files() {
     test-l2) echo tests/level2-stack.sh tests/lib/level2-container.sh tests/lib/level2-cases.sh \
       tests/lib/run-group.sh tests/lib/case-emit.sh tests/lib/junit.sh tests/lib/majors.sh common/versions.sh \
       common/common-functions.sh ;;
-    test-l3) echo tests/level3-images.sh tests/lib/level3-lib.sh tests/lib/majors.sh tests/lib/junit.sh \
+    test-l3) echo tests/level3-images.sh tests/lib/level3-lib.sh tests/lib/level1-lists.sh tests/lib/majors.sh tests/lib/junit.sh \
       common/versions.sh common/common-functions.sh docker/tools tests/level3.d ;;
     *) return 1 ;;
   esac
@@ -152,7 +152,7 @@ stage_consumes() {
     images) image_debs; ext_image_debs ;;
     test-l1) repo_debs; echo "$BUILDDIR/extensions/level1.list" ;;
     test-l2) repo_debs ;;
-    test-l3) image_artifacts ;;
+    test-l3) image_artifacts; echo "$BUILDDIR/extensions/level1.list" ;;
     *) ;;
   esac
 }
@@ -441,7 +441,8 @@ stage_images() {
   save_image "$tag" "neon_$version" "$builder"
   for nn in $EFFECTIVE_MAJORS; do
     tag="$IMAGE_PREFIX/compute-node-v$nn:$version"
-    build_image "$tag" "$ctx" Dockerfile.compute "DEBIAN_SLIM_IMAGE=$DEBIAN_SLIM_IMAGE" "PG_MAJOR=$nn"
+    build_image "$tag" "$ctx" Dockerfile.compute "DEBIAN_SLIM_IMAGE=$DEBIAN_SLIM_IMAGE" "PG_MAJOR=$nn" \
+      "EXT_PACKAGES=$(ext_image_packages "$nn")"
     save_image "$tag" "compute-node-v${nn}_$version" "$builder"
   done
 }

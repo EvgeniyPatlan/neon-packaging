@@ -195,6 +195,16 @@ deb_of() { echo "$B/deb/neon-postgresql-$2-${1//_/-}_1.0-1.trixie_amd64.deb"; }
   [ "$output" = "$(printf '%s\n' "$B/extensions/built-17.list" "$B/repo/neon-postgresql-17-pgvector_1.0-1.trixie_amd64.deb")" ]
 }
 
+@test "ext_image_packages: built-NN.list as one space separated line, empty without a list" {
+  printf '%s\n' neon-postgresql-17-pg-cron '' neon-postgresql-17-pgvector >"$B/extensions/built-17.list"
+  run bash -c 'source "$1/build-all.sh"; BUILDDIR="$2"; ext_image_packages 17' _ "$ROOT" "$B"
+  [ "$status" -eq 0 ]
+  [ "$output" = "neon-postgresql-17-pg-cron neon-postgresql-17-pgvector" ]
+  run bash -c 'source "$1/build-all.sh"; BUILDDIR="$2"; ext_image_packages 16' _ "$ROOT" "$B"
+  [ "$status" -eq 0 ]
+  [ -z "$output" ]
+}
+
 @test "stage_files extensions lists the manifest, the extensions tree and the shared scripts" {
   run bash -c 'source "$1/build-all.sh"; stage_files extensions' _ "$ROOT"
   [ "$output" = "extensions common/extensions.yaml common/common-functions.sh common/run-in-docker.sh docker/builder/Dockerfile build-all.sh" ]

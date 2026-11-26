@@ -5,7 +5,9 @@
 # PG_MAJORS (space or comma separated) defaults to the majors with a
 # BUILDDIR/neon-postgresql-NN.properties file. Results go to
 # BUILDDIR/test-results/level3.xml; exits 1 if any case failed, and then the
-# compose logs are in BUILDDIR/logs/level3/.
+# compose logs are in BUILDDIR/logs/level3/. Besides the neon cases, each
+# major creates the extensions of BUILDDIR/extensions/level1.list that its
+# compose spec can load (cases vNN:ext:NAME, see level3_ext_cases).
 #
 # Everything that needs more than bash/docker on the host (zstd, the compose
 # plugin, /proc/net of the host) runs in the neon-packaging-tools image
@@ -117,7 +119,7 @@ clear_dir() {
 
 # down NN -> always remove containers, networks and volumes of the project
 down() {
-  CUR_MAJOR="$1" compose down -v --remove-orphans >>"$LOG_DIR/down.log" 2>&1 ||
+  CUR_MAJOR="$1" COMPOSE_DIR="$(compose_dir "$1")" compose down -v --remove-orphans >>"$LOG_DIR/down.log" 2>&1 ||
     log_error "level3: compose down for v$1 failed, see $LOG_DIR/down.log"
 }
 
@@ -150,16 +152,38 @@ write_read() {
   [[ "$got" == "1:neon" ]] || { echo "read back '$got', expected '1:neon'"; return 1; }
 }
 
+# compose_dir NN -> the copy of upstream's compose dir major NN runs from
+compose_dir() { echo "$L3_DIR/compose-v$1"; }
+
+# prepare_compose NN -> compose_dir NN: upstream's compose dir with our
+# override, its preloads cut to what the compute image of NN has
+prepare_compose() {
+  local d
+  d="$(compose_dir "$1")"
+  # chained: this runs inside step, where errexit is off
+  cp -a "$BUILDDIR/src/neon/docker-compose" "$d" &&
+    # the pageserver (non-root in the image) writes into its mounted config dir
+    chmod -R a+rwX "$d/pageserver_config" &&
+    cp "$ROOT/tests/level3.d/minio-override.yml" "$d/" &&
+    strip_third_party_preloads "$d" "$(level3_keep_preloads "$1" "$EXT_DIR")"
+}
+
 test_major() {
-  local nn="$1"
+  local nn="$1" exts e
   CUR_MAJOR="$nn"
+  COMPOSE_DIR="$(compose_dir "$nn")"
+  exts="$(level3_ext_cases "$nn" "$EXT_DIR")"
   STARTED+=("$nn")
   if step "v$nn:up" compose_up; then
     step "v$nn:write-read" write_read || true
     step "v$nn:extension" psql_c -c "CREATE EXTENSION neon_utils" || true
+    for e in $exts; do
+      step "v$nn:ext:$e" psql_c -c "CREATE EXTENSION \"$e\" CASCADE" || true
+    done
   else
     report "v$nn:write-read" skip "v$nn:up failed"
     report "v$nn:extension" skip "v$nn:up failed"
+    for e in $exts; do report "v$nn:ext:$e" skip "v$nn:up failed"; done
   fi
   if ((JUNIT_FAILURES > 0)); then
     mkdir -p "$OUT_LOGS"
@@ -169,6 +193,7 @@ test_major() {
 }
 
 compose_up() {
+  prepare_compose "$CUR_MAJOR" || return 1
   # --build: upstream's compute_wrapper layer on top of our compute image
   compose up -d --build compute_is_ready >"$LOG_DIR/up-$CUR_MAJOR.log" 2>&1 ||
     { tail -n 30 "$LOG_DIR/up-$CUR_MAJOR.log"; return 1; }
@@ -183,7 +208,7 @@ finish() {
   while IFS= read -r want; do
     [[ -n "$want" && "$REPORTED" != *$'\n'"$want"$'\n'* ]] || continue
     junit_case "$want" fail "not reported: level3 ended before this case ran"
-  done <<<"$(level3_expected_cases "${MAJORS:-}")"
+  done <<<"$(level3_expected_cases "${MAJORS:-}" "${EXT_DIR:-}")"
   local rc=0
   junit_end "$BUILDDIR/test-results/level3.xml" || rc=1
   log_info "level3: $JUNIT_TESTS cases, $JUNIT_FAILURES failed, $JUNIT_SKIPPED skipped -> $BUILDDIR/test-results/level3.xml"
@@ -205,6 +230,7 @@ preconditions() {
   [[ -d "$BUILDDIR/images" ]] || { echo "no images dir in $BUILDDIR"; return 1; }
   [[ -d "$BUILDDIR/src/neon/docker-compose" ]] || { echo "no src/neon/docker-compose in $BUILDDIR"; return 1; }
   MAJORS="$(normalize_majors "${PG_MAJORS_ARG:-$(discover_majors)}")" || { echo "bad or no PG_MAJORS: ${PG_MAJORS_ARG:-}"; return 1; }
+  level3_expected_cases "$MAJORS" "$EXT_DIR" >/dev/null
   ensure_tools_image
 }
 
@@ -214,7 +240,7 @@ main() {
   [[ "$BUILDDIR" == /* ]] || die "usage: level3-images.sh ABSOLUTE_BUILDDIR [PG_MAJORS]" 2
   OUT_LOGS="$BUILDDIR/logs/level3"
   L3_DIR="$BUILDDIR/l3"
-  COMPOSE_DIR="$L3_DIR/compose"
+  EXT_DIR="$BUILDDIR/extensions"
   # a stale XML must never survive a run, whatever happens next
   rm -f "$BUILDDIR/test-results/level3.xml"
   mkdir -p "$BUILDDIR/test-results"
@@ -231,11 +257,6 @@ main() {
 
   clear_dir "$L3_DIR"
   mkdir -p "$L3_DIR"
-  cp -a "$BUILDDIR/src/neon/docker-compose" "$COMPOSE_DIR"
-  # the pageserver (non-root in the image) writes into its mounted config dir
-  chmod -R a+rwX "$COMPOSE_DIR/pageserver_config"
-  cp "$ROOT/tests/level3.d/minio-override.yml" "$COMPOSE_DIR/"
-  strip_third_party_preloads "$COMPOSE_DIR"
   local nn
   for nn in $MAJORS; do test_major "$nn"; done
   if ((JUNIT_FAILURES == 0)); then rmdir "$OUT_LOGS" 2>/dev/null || true; fi
@@ -249,7 +270,7 @@ skip_rest() {
   local c
   while IFS= read -r c; do
     [[ -n "$c" && "$REPORTED" != *$'\n'"$c"$'\n'* ]] && report "$c" skip "pre-check failed"
-  done <<<"$(level3_expected_cases "$MAJORS")"
+  done <<<"$(level3_expected_cases "$MAJORS" "$EXT_DIR")"
   return 0
 }
 
