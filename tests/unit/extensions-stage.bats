@@ -51,6 +51,8 @@ for a in "${args[@]}"; do
 done
 echo "batch $nn $phase $names" >>"$FAKE_T/calls"
 if grep -qx "CRASH $nn $phase" "$FAKE_T/failspec"; then exit 1; fi
+# "EMPTY NN PHASE": exits 0 without recording any result
+if grep -qx "EMPTY $nn $phase" "$FAKE_T/failspec"; then exit 0; fi
 # "EXIT<rc> NN PHASE": docker itself fails with rc and records nothing
 rc="$(sed -n "s/^EXIT\([0-9]*\) $nn $phase\$/\1/p" "$FAKE_T/failspec")"
 if [[ -n "$rc" ]]; then exit "$rc"; fi
@@ -203,6 +205,29 @@ deb_of() { echo "$B/deb/neon-postgresql-$2-${1//_/-}_1.0-1.trixie_amd64.deb"; }
   run bash -c 'source "$1/build-all.sh"; BUILDDIR="$2"; ext_image_packages 16' _ "$ROOT" "$B"
   [ "$status" -eq 0 ]
   [ -z "$output" ]
+}
+
+@test "ext_images_precheck dies when a listed package has no deb in repo/" {
+  printf '%s\n' neon-postgresql-17-pgvector neon-postgresql-17-hypopg >"$B/extensions/built-17.list"
+  echo one >"$B/repo/neon-postgresql-17-pgvector_1.0-1.trixie_amd64.deb"
+  run bash -c 'source "$1/build-all.sh"; BUILDDIR="$2"; EFFECTIVE_MAJORS="17"; EXTENSIONS=all; ext_images_precheck' _ "$ROOT" "$B"
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"images: neon-postgresql-17-hypopg not in $B/repo; run the extensions stage"* ]]
+  echo two >"$B/repo/neon-postgresql-17-hypopg_1.0-1.trixie_amd64.deb"
+  run bash -c 'source "$1/build-all.sh"; BUILDDIR="$2"; EFFECTIVE_MAJORS="17"; EXTENSIONS=all; ext_images_precheck' _ "$ROOT" "$B"
+  [ "$status" -eq 0 ]
+}
+
+@test "ext_images_precheck warns about majors without extensions, unless none is selected" {
+  printf '%s\n' neon-postgresql-17-pgvector >"$B/extensions/built-17.list"
+  echo one >"$B/repo/neon-postgresql-17-pgvector_1.0-1.trixie_amd64.deb"
+  run bash -c 'source "$1/build-all.sh"; BUILDDIR="$2"; EFFECTIVE_MAJORS="16 17"; EXTENSIONS=all; ext_images_precheck' _ "$ROOT" "$B"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"WARNING: images for v16 are built without extensions (no built-16.list)"* ]]
+  [[ "$output" != *"v17 are built without"* ]]
+  run bash -c 'source "$1/build-all.sh"; BUILDDIR="$2"; EFFECTIVE_MAJORS="16 17"; EXTENSIONS=none; ext_images_precheck' _ "$ROOT" "$B"
+  [ "$status" -eq 0 ]
+  [[ "$output" != *WARNING* ]]
 }
 
 @test "stage_files extensions lists the manifest, the extensions tree and the shared scripts" {
@@ -554,23 +579,33 @@ FAKE
   [ "$a" != "$d" ]
 }
 
-@test "a container that dies mid-batch turns the names without a result into failures" {
+@test "a container killed mid-batch fails the stage, never known gaps" {
   run_ext --pg_majors=17
   [ "$status" -eq 0 ]
   echo "PARTIAL 17 deb" >"$T/failspec"
   run_ext --pg_majors=17 --force
   [ "$status" -ne 0 ]
-  [[ "$output" == *"extensions v17: the deb container failed (rc 1)"* ]]
-  [[ "$output" == *"must-have extension(s) failed: pg_cron v17 (no result recorded), pgvector v17 (no result recorded)"* ]]
-  [ "$(cut -f1,4 "$B/extensions/known_gaps.tsv")" = "$(printf 'online_advisor\tno result recorded')" ]
-  [ -f "$(deb_of hypopg 17)" ]
+  [[ "$output" == *"extensions v17: the deb container was killed or crashed (rc 1)"* ]]
+  [[ "$output" != *"must-have extension(s) failed"* ]]
+  [ ! -s "$B/extensions/known_gaps.tsv" ]
 }
 
-@test "a container that records no result for any name fails the stage, never known gaps" {
+@test "a deps container killed mid-batch fails the stage and never runs a deb build" {
+  echo "PARTIAL 17 deps" >"$T/failspec"
+  run_ext --pg_majors=17
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"extensions v17: the deps container was killed or crashed (rc 1)"* ]]
+  run grep -c '^batch 17 deb' "$T/calls"
+  [ "$output" = 0 ]
+  run grep -c '^docker commit' "$T/calls"
+  [ "$output" = 0 ]
+}
+
+@test "a container that exits 0 with no result for any name fails the stage, never known gaps" {
   local phase
   for phase in src deb; do
     rm -rf "$B/.stamps" "$B/extensions"/*
-    echo "CRASH 17 $phase" >"$T/failspec"
+    echo "EMPTY 17 $phase" >"$T/failspec"
     run_ext --pg_majors=17
     [ "$status" -ne 0 ]
     [[ "$output" == *"extensions v17: the $phase container recorded no result for any of hypopg online_advisor pg_cron pgvector"* ]]
@@ -605,7 +640,7 @@ FAKE
   echo "CRASH 17 deps" >"$T/failspec"
   run_ext --pg_majors=17
   [ "$status" -ne 0 ]
-  [[ "$output" == *"the deps container recorded no result for any of"* ]]
+  [[ "$output" == *"the deps container was killed or crashed (rc 1)"* ]]
   run grep -c '^docker commit' "$T/calls"
   [ "$output" = 0 ]
   grep -q '^docker rm -f neon-pkg-deps-' "$T/calls"

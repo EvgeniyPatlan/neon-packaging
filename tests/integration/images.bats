@@ -24,9 +24,10 @@ setup_file() {
   "$ROOT/build-all.sh" --builddir="$B" --stages=builder-image,images >&3 2>&1
   V="$(prop_get "$B/neon.properties" VERSION)"
   P="$IMAGE_PREFIX"
+  BUILD_LABEL="$(build_label)"
   PG17_SHA="$(prop_get "$B/neon-postgresql-17.properties" PG_SHA)"
   BUILDER="$(builder_image_tag)"
-  export ROOT B V P PG17_SHA BUILDER
+  export ROOT B V P PG17_SHA BUILDER BUILD_LABEL
 }
 
 @test "storage image runs pageserver" {
@@ -63,7 +64,7 @@ setup_file() {
 }
 
 @test "compute image ships the built extension packages" {
-  run docker run --rm --entrypoint dpkg "$P/compute-node-v17:$V" -l neon-postgresql-17-pgvector
+  run docker run --label "$BUILD_LABEL" --rm --entrypoint dpkg "$P/compute-node-v17:$V" -l neon-postgresql-17-pgvector
   [ "$status" -eq 0 ]
 }
 

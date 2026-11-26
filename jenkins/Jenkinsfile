@@ -21,7 +21,8 @@ pipeline {
     // Keep in sync with NEON_REPO in common/versions.sh (checked by tests/unit/jenkinsfile.bats).
     string(name: 'NEON_REPO', defaultValue: 'https://github.com/EvgeniyPatlan/neon.git', description: 'neon git repository')
     string(name: 'NEON_BRANCH', defaultValue: 'main', description: 'neon branch, tag or sha')
-    // Part of every stage's hash inputs: every build-all.sh call passes the same value.
+    // Part of the extensions stage hash only; later stages consume its output by content, so every
+    // build-all.sh call must pass the same value (a different one would prune or rebuild the extension debs).
     string(name: 'EXTENSIONS', defaultValue: 'all', description: 'extensions to build: all, none or a,b,.. (closed over depends)')
     booleanParam(name: 'FORCE', defaultValue: false, description: 'ignore stamps and rebuild every stage')
   }

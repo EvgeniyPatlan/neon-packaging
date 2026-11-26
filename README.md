@@ -242,8 +242,9 @@ stamps and resume behavior as a local run.
 - Parameters: `AGENT_LABEL`, `NEON_REPO`, `NEON_BRANCH`, `EXTENSIONS` (default `all`), `FORCE`. There is
   no majors parameter: the stages run as separate `--stages=X` calls and `neon` always needs every
   major, so Jenkins builds all of them (`--pg_majors` stays available for local runs).
-  `EXTENSIONS` is passed as `--extensions="$EXTENSIONS"` to every call, because it is part of the
-  stage hashes: it must be the same on every call.
+  `EXTENSIONS` is passed as `--extensions="$EXTENSIONS"` to every call. It is part of the `extensions`
+  stage hash only; the later stages consume that stage's output, so a call with a different value
+  would rebuild or prune the extension debs the other calls rely on.
 - `NEON_BRANCH` is resolved to a commit sha (`git ls-remote`) before any stage runs, and the sha is
   part of every stage hash, so a branch that moved since the last build rebuilds instead of
   silently skipping.
@@ -292,8 +293,8 @@ stamps and resume behavior as a local run.
 - `pageserver --version` reports failpoints because upstream's default cargo features enable them.
 - The Jenkinsfile has only been checked by text parsing and a Groovy syntax parse. Run the declarative
   linter once on a real Jenkins before relying on it.
-- Nothing is pruned automatically: deps images (about 2 GB each, `neon-deps:*`), old debs, and old
-  images under the build dir accumulate.
+- Deps images (about 2 GB each, `neon-deps:*`) are never pruned and accumulate. Debs and images are
+  pruned only as described above and below.
 - The Neon ref must use the Rust version pinned as `RUST_VERSION`; the build fails before compiling
   if `rust-toolchain.toml` disagrees.
 - Pruning is limited to what a stage itself recorded: when a stage re-runs and succeeds, the outputs

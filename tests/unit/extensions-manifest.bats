@@ -29,7 +29,8 @@ setup() {
     test-not-map:test dup-major:pg_majors dup-package:package bad-url:source.url \
     bad-url-dollar:source.url bad-url-newline:source.url no-license:license bad-license:license \
     no-copyright:copyright empty-copyright:copyright blank-copyright:copyright \
-    email-copyright:copyright string-copyright:copyright bad-arch:arch; do
+    email-copyright:copyright string-copyright:copyright bad-arch:arch \
+    bad-control:control bad-preload:test.preload; do
     f="${pair%%:*}"
     field="${pair##*:}"
     run ext_validate "$FX/$f.yaml"

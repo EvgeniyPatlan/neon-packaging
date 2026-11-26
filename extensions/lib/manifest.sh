@@ -119,8 +119,8 @@ else
          elif ($e.control == null) then
            (if ($t.skip_create // "" | isstr and length > 0) then empty
             else "test.skip_create: required when control is null" end)
-         elif ($e.control | isstr and length > 0) then empty
-         else "control: must be a string or null" end),
+         elif ($e.control | isstr and test("^[A-Za-z_][A-Za-z0-9_]*$")) then empty
+         else "control: must be an identifier or null" end),
         (if ($e | has("arch")) and (["all","any"] | index($e.arch)) == null
          then "arch: must be all (no compiled code) or any (the default)" else empty end),
         (if ($e | has("must_have")) and (($e.must_have | type) != "boolean") then "must_have: must be a boolean" else empty end),
@@ -138,7 +138,9 @@ else
         (if ($e | has("test")) then
            (if ($e.test | type) != "object" then "test: must be a map"
             else ($e.test | keys[] | select(. as $k | ["preload","skip_create"] | index($k) | not) | "test.\(.): unknown field") ,
-                 (($e.test | to_entries[] | select(.value | isstr | not)) | "test.\(.key): must be a string") end)
+                 (($e.test | to_entries[] | select(.value | isstr | not)) | "test.\(.key): must be a string"),
+                 (if ($e.test.preload | isstr) and ($e.test.preload | split(",") | all(test("^[A-Za-z_][A-Za-z0-9_]*$")) | not)
+                  then "test.preload: must be comma-separated identifiers" else empty end) end)
          else empty end)
       ] end )
   | .[] | "\($n): \(.)" ),
@@ -317,7 +319,7 @@ ext_entry_hashes() {
   while IFS=$'\t' read -r n _ majors _; do
     for nn in $majors; do
       json="$(ext_entry_json "$file" "$n" "$nn")" || return 1
-    h="$(sha256sum <<<"$json")"
+      h="$(sha256sum <<<"$json")"
       printf '%s\t%s\t%s\n' "$n" "$nn" "${h%% *}"
     done
   done <<<"$plan"

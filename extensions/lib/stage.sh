@@ -131,23 +131,24 @@ ext_read_results() {
   done
 }
 
-# ext_check_container NN PHASE RC NAME... -> dies when docker itself failed:
-# rc 125 (docker run error), 126/127 (command not runnable/found), or no
-# result line for any NAME. Such a failure says nothing about the extensions,
-# so it fails the stage instead of turning every name into a known gap. Any
-# other non-zero rc is logged; the names without a result then fail one by one.
+# ext_check_container NN PHASE RC NAME... -> dies when the container failed
+# or recorded nothing. run-batch.sh exits 0 whenever its arguments are valid
+# (a failing extension is a result line, not an exit code), so any non-zero rc
+# means the container never finished: docker could not run it (125/126/127) or
+# it was killed (OOM, daemon restart, docker stop). That says nothing about
+# the extensions, so it fails the stage instead of turning names into gaps.
 ext_check_container() {
   local nn="$1" phase="$2" rc="$3" f n
   shift 3
   case "$rc" in
     0) ;;
     125 | 126 | 127) die "extensions v$nn: the $phase container could not run (docker rc $rc)" ;;
-    *) log_error "extensions v$nn: the $phase container failed (rc $rc); names without a result count as failed" ;;
+    *) die "extensions v$nn: the $phase container was killed or crashed (rc $rc)" ;;
   esac
   f="$BUILDDIR/extensions/results-$nn-$phase.tsv"
   if [[ -f "$f" ]]; then
     for n in "$@"; do
-      if cut -f1 "$f" | grep -qxF -- "$n"; then return 0; fi
+      if awk -F'\t' -v n="$n" '$1==n{f=1} END{exit !f}' "$f"; then return 0; fi
     done
   fi
   die "extensions v$nn: the $phase container recorded no result for any of $* (rc $rc)"
@@ -190,9 +191,9 @@ ext_deps_image() {
     ext_cmd run-batch.sh "$nn" "--names=$(ext_csv "$@")" --install_deps=1
     rm -f "$BUILDDIR/extensions/results-$nn-deps.tsv"
     "$ROOT/common/run-in-docker.sh" --keep --name="$cname" "$builder" "$BUILDDIR" -- "${BUILD_CMD[@]}" || rc=$?
-    # dies (and so fails the stage) on a docker-level failure
+    # dies (and so fails the stage) on any non-zero rc, so nothing below
+    # runs for a container that did not finish, and the image is committed
     ext_check_container "$nn" deps "$rc" "$@"
-    ((rc == 0)) || exit 0
     ext_read_results "$nn" deps "$@"
     mapfile -t ok < <(ext_todo_of "$@")
     # The image may also hold packages a failed name half-installed; its tag
@@ -363,6 +364,24 @@ ext_image_debs() {
     done <"$list"
   done
   shopt -u nullglob
+}
+
+# ext_images_precheck -> before the images are built: dies when a package of
+# a built-NN.list has no deb in repo/ (it would fail later inside docker build
+# as an apt "Unable to locate package"), and warns about an effective major
+# with no list while extensions are selected (--pg_majors narrowed the
+# extensions stage, so that major's image ships without extensions).
+ext_images_precheck() {
+  local line nn
+  while IFS= read -r line; do
+    [[ "$line" != missing:* ]] ||
+      die "images: ${line#missing:} not in $BUILDDIR/repo; run the extensions stage"
+  done < <(ext_image_debs)
+  [[ "$EXTENSIONS" != none ]] || return 0
+  for nn in $EFFECTIVE_MAJORS; do
+    [[ -f "$BUILDDIR/extensions/built-$nn.list" ]] ||
+      log_info "WARNING: images for v$nn are built without extensions (no built-$nn.list); run the extensions stage for v$nn to include them"
+  done
 }
 
 # ext_mark_gaps_pending -> with known gaps, records an output that never

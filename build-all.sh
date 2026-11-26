@@ -425,6 +425,7 @@ stage_images() {
     [[ "$dev" != missing:* ]] ||
       die "images: ${dev#missing:} not in $BUILDDIR/repo; run the postgres and neon stages"
   done < <(image_debs)
+  ext_images_precheck
   version="$(prop_get "$BUILDDIR/neon.properties" VERSION)"
   version="${version#1:}"
   mkdir -p "$BUILDDIR/images"
