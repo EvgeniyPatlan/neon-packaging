@@ -180,18 +180,21 @@ fetch_verified() {
   fi
 }
 
+# (listed with -P so tar shows link targets raw instead of stripping a leading / or ../)
 # check_tar_members TARBALL URL -> dies "unsafe member M in URL" for an absolute member, a ..
 # component, or a link whose target is absolute or contains ..
 check_tar_members() {
-  local file="$1" url="$2" listing perm rest name target
-  listing="$(tar -tzvf "$file")" || ext_die "cannot list $url"
+  local file="$1" url="$2" listing perm rest name target sep=""
+  listing="$(tar -tPzvf "$file")" || ext_die "cannot list $url"
   while IFS=' ' read -r perm _ _ _ _ rest; do
     [[ -n "$perm" ]] || continue
-    name="$rest" target=""
+    name="$rest" target="" sep=""
     case "$perm" in
-      l*) name="${rest%% -> *}" target="${rest#* -> }" ;;
-      h*) name="${rest%% link to *}" target="${rest#* link to }" ;;
+      l*) name="${rest%% -> *}" target="${rest#* -> }"; sep=" -> " ;;
+      h*) name="${rest%% link to *}" target="${rest#* link to }"; sep=" link to " ;;
     esac
+    # A name or target containing the separator makes the split ambiguous: refuse it.
+    if [[ -n "$target" && "$target" == *"$sep"* ]]; then ext_die "unsafe member $rest in $url"; fi
     if [[ "$name" == /* || "$name" =~ (^|/)\.\.(/|$) ]]; then ext_die "unsafe member $name in $url"; fi
     if [[ -n "$target" && ( "$target" == /* || "$target" == *..* ) ]]; then ext_die "unsafe member $name in $url"; fi
   done <<<"$listing"

@@ -188,6 +188,56 @@ YAML
   [ -z "$(ls "$W"/extensions 2>/dev/null)" ]
 }
 
+# link_tar NAME SETUP-CMD [tar args]: tarball $T/NAME.tar.gz of lib-9/ built by SETUP-CMD in $T/NAME/lib-9
+link_tar() {
+  local n="$1" setup="$2"
+  shift 2
+  mkdir -p "$T/$n/lib-9"
+  (cd "$T/$n/lib-9" && eval "$setup")
+  tar -C "$T/$n" -czf "$T/$n.tar.gz" -P "$@" lib-9
+}
+
+@test "extract: a symlink whose name contains ' -> ' cannot hide its target" {
+  link_tar sa 'ln -s /etc "a -> b"'
+  extract_manifest "$T/sa.tar.gz"
+  run build x --get_sources=1
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"unsafe member"* ]]
+  [ -z "$(ls "$W"/source_tarball 2>/dev/null)" ]
+}
+
+@test "extract: a symlink to ../x dies as unsafe" {
+  link_tar sd 'ln -s ../x up'
+  extract_manifest "$T/sd.tar.gz"
+  run build x --get_sources=1
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"x v17: unsafe member lib-9/up in file://$T/sd.tar.gz"* ]]
+}
+
+@test "extract: a hardlink with an absolute target dies as unsafe" {
+  link_tar ha 'printf z >a; ln a b' --sort=name --transform 's,^lib-9/a$,/etc/passwd,RS'
+  extract_manifest "$T/ha.tar.gz"
+  run build x --get_sources=1
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"x v17: unsafe member lib-9/b in file://$T/ha.tar.gz"* ]]
+  [ -z "$(ls "$W"/source_tarball 2>/dev/null)" ]
+}
+
+@test "extract: a hardlink with a .. target dies as unsafe" {
+  link_tar hd 'printf z >a; ln a b' --sort=name --transform 's,^lib-9/a$,../x,RS'
+  extract_manifest "$T/hd.tar.gz"
+  run build x --get_sources=1
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"x v17: unsafe member lib-9/b in file://$T/hd.tar.gz"* ]]
+}
+
+@test "extract: a relative in-tree symlink and hardlink are accepted" {
+  link_tar ok 'mkdir sub; printf z >sub/f; ln -s sub/f sym; ln sub/f hard'
+  extract_manifest "$T/ok.tar.gz"
+  run build x --get_sources=1
+  [ "$status" -eq 0 ]
+}
+
 @test "cmake_args are re-validated by the builder: \$(shell) is rejected" {
   cat >>"$T/m.yaml" <<YAML
   c1:
