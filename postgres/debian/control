@@ -34,6 +34,15 @@ Description: Neon fork of PostgreSQL @PG_MAJOR@ (server, client and contrib)
 Package: neon-postgresql-@PG_MAJOR@-dev
 Architecture: any
 Depends: neon-postgresql-@PG_MAJOR@ (= ${binary:Version}),
+         libicu-dev,
+         liblz4-dev,
+         libreadline-dev,
+         libseccomp-dev,
+         libssl-dev,
+         libxml2-dev,
+         libxslt1-dev,
+         libzstd-dev,
+         zlib1g-dev,
          ${misc:Depends},
          ${shlibs:Depends}
 Description: Neon fork of PostgreSQL @PG_MAJOR@ (development files)

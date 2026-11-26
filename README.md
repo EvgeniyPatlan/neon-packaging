@@ -274,9 +274,6 @@ stamps and resume behavior as a local run.
 
 - Only batch (a), the 23 pgxs extensions, exists. Batches b-e (for example postgis, timescaledb,
   pgrx and C++/cmake extensions) are not packaged yet.
-- Some manifest entries need build-deps that the `-dev` package does not pull in (`libssl-dev`,
-  `libicu-dev`, the `pg_config --libs` set), so they list them in `build_depends`. Follow-up: make
-  `neon-postgresql-NN-dev` depend on them.
 - No regression suites of the extensions run (`make installcheck` and the like); level 1 checks the
   packages and level 3 creates the extensions.
 - Extension builds are serial (one extension after another, one major after another).

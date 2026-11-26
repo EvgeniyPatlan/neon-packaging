@@ -253,8 +253,6 @@ extensions:
     control: plpgsql_check
     trusted: true
     make_args: USE_PGXS=1
-    # The server's utils/pg_locale.h includes unicode/ucol.h (PG is built with ICU).
-    build_depends: [libicu-dev]
 
   pg_cron:
     version: "1.6.4"
@@ -421,9 +419,7 @@ extensions:
     # pg_repack.patch is test-only: not applied.
     control: pg_repack
     trusted: false
-    # The client links pg_config --libs (lib/ filters only -lpam -lxml2 -lxslt);
-    # zstd is linked on v15+ only and harmless on v14.
-    build_depends: [libseccomp-dev, liblz4-dev, libzstd-dev, libssl-dev, zlib1g-dev, libreadline-dev]
+    # The client links pg_config --libs; the libraries come with neon-postgresql-NN-dev.
 
   pgaudit:
     # Base values are the newest major; every major is listed explicitly below.
@@ -472,8 +468,6 @@ extensions:
     must_have: true
     trusted: false
     make_args: USE_PGXS=1
-    # The server's libpq/libpq-be.h includes openssl/ssl.h (PG is built with OpenSSL).
-    build_depends: [libssl-dev]
     test:
       preload: pgaudit
 
@@ -493,8 +487,6 @@ extensions:
     control: pgauditlogtofile
     trusted: false
     make_args: USE_PGXS=1
-    # The server's libpq/libpq-be.h includes openssl/ssl.h.
-    build_depends: [libssl-dev]
     depends: [pgaudit]
     test:
       preload: "pgaudit,pgauditlogtofile"
