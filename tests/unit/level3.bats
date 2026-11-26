@@ -210,3 +210,21 @@ ext_fixture() {
   grep -q '^ARG EXT_PACKAGES=""$' "$ROOT/docker/compute/Dockerfile"
   grep -q 'neon-compute-tools locales ca-certificates ${EXT_PACKAGES}' "$ROOT/docker/compute/Dockerfile"
 }
+
+@test "strip_third_party_preloads fails when upstream's preload string changed shape" {
+  local d="$T/c"
+  upstream_compose_fixture "$d"
+  echo '"value": "neon",' >"$d/compute_wrapper/var/db/postgres/configs/config.json"
+  run strip_third_party_preloads "$d" pg_cron
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"unexpected shared_preload_libraries"* ]]
+}
+
+@test "strip_third_party_preloads fails when compute.sh has no ulid step" {
+  local d="$T/c"
+  upstream_compose_fixture "$d"
+  printf '%s\n' 'a=1' 'b=2' >"$d/compute_wrapper/shell/compute.sh"
+  run strip_third_party_preloads "$d" pg_cron
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"no ulid_extension step"* ]]
+}

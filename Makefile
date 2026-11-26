@@ -8,6 +8,11 @@ TMP_DIR := $(REPO_DIR)/build/tmp
 YQ_VERSION := $(shell bash -c '. "$(REPO_DIR)/common/versions.sh"; printf %s "$$YQ_VERSION"')
 YQ_SHA256 := $(shell bash -c '. "$(REPO_DIR)/common/versions.sh"; printf %s "$$YQ_SHA256"')
 
+# Build dir overrides of the integration tests, passed into the tools
+# container when set (e.g. make test-integration IMAGES_IT_BUILDDIR=$PWD/build).
+IT_BUILDDIR_VARS := IMAGES_IT_BUILDDIR LEVEL1_IT_BUILDDIR LEVEL2_IT_BUILDDIR LEVEL3_IT_BUILDDIR
+export $(IT_BUILDDIR_VARS)
+
 # Repo is mounted at its identical host path so integration tests can hand
 # host-valid paths to the host Docker daemon via the mounted socket.
 define IN_TOOLS
@@ -18,6 +23,7 @@ docker run --rm \
   --user "$$(id -u):$$(id -g)" \
   --group-add "$$(stat -c %g $(DOCKER_SOCK))" \
   -e TMPDIR="$(TMP_DIR)" -e HOME="$(TMP_DIR)/home" \
+  $(foreach v,$(IT_BUILDDIR_VARS),-e $(v)) \
   $(TOOLS_IMAGE)
 endef
 

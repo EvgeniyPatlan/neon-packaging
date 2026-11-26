@@ -3,7 +3,8 @@
 # It reuses the neon integration build dir: with the debs already in repo/
 # only the images stage runs (its hash covers the consumed debs, not the
 # postgres/neon stamps); otherwise the postgres and neon stages build them
-# first (long). Images exist for every pg major, so all majors are used.
+# first (long). pgvector for 17 is built there too when missing, for the
+# extension assertion. Images exist for every pg major, so all majors are used.
 
 setup_file() {
   ROOT="$(cd "$BATS_TEST_DIRNAME/../.." && pwd)"
@@ -12,10 +13,15 @@ setup_file() {
   source "$ROOT/common/versions.sh"
   # shellcheck source=../../common/common-functions.sh
   source "$ROOT/common/common-functions.sh"
-  local stages=builder-image,images
   compgen -G "$B/repo/neon-storage_*.deb" >/dev/null ||
-    stages=builder-image,postgres,neon,images
-  "$ROOT/build-all.sh" --builddir="$B" --stages="$stages" >&3 2>&1
+    "$ROOT/build-all.sh" --builddir="$B" --stages=builder-image,postgres,neon >&3 2>&1
+  # the compute image assertion needs pgvector for 17. A subset extensions
+  # run prunes the other extension debs, so it is for fixture dirs only.
+  if ! grep -qx neon-postgresql-17-pgvector "$B/extensions/built-17.list" 2>/dev/null; then
+    [[ "$B" != "$ROOT/build" ]] || { echo "refusing a subset extensions run in $B" >&2; return 1; }
+    "$ROOT/build-all.sh" --builddir="$B" --stages=builder-image,extensions --extensions=pgvector --pg_majors=17 >&3 2>&1
+  fi
+  "$ROOT/build-all.sh" --builddir="$B" --stages=builder-image,images >&3 2>&1
   V="$(prop_get "$B/neon.properties" VERSION)"
   P="$IMAGE_PREFIX"
   PG17_SHA="$(prop_get "$B/neon-postgresql-17.properties" PG_SHA)"
