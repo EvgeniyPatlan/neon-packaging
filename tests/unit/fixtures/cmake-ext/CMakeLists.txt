@@ -1,0 +1,10 @@
+cmake_minimum_required(VERSION 3.13)
+project(cmakeext C)
+execute_process(COMMAND ${PostgreSQL_CONFIG} --includedir-server OUTPUT_VARIABLE PGINC OUTPUT_STRIP_TRAILING_WHITESPACE)
+add_library(cmakeext MODULE cmakeext.c)
+target_include_directories(cmakeext PRIVATE ${PGINC})
+set_target_properties(cmakeext PROPERTIES PREFIX "")
+install(TARGETS cmakeext LIBRARY DESTINATION lib/postgresql COMPONENT pgmod)
+install(FILES cmakeext.control DESTINATION share/postgresql/extension COMPONENT pgmod)
+# no component: lands outside the prefix when a build installs everything
+install(FILES x DESTINATION /usr/local/share)

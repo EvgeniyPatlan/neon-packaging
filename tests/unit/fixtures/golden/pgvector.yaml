@@ -1,0 +1,24 @@
+extensions:
+  pgvector:
+    version: "0.8.0"
+    source:
+      url: https://github.com/pgvector/pgvector/archive/refs/tags/v0.8.0.tar.gz
+      sha256: 867a2c328d4928a5a9d6f052cd3bc78c7d60228a9b914ad32aa3db88e9de27b0
+    # Fetched after the tarball and before the patch, which edits the Makefile to install it.
+    extra_sources:
+      - url: https://github.com/pgvector/pgvector/raw/refs/tags/v0.7.4/sql/vector.sql
+        sha256: 10218d05dc02299562252a9484775178b14a1d8edb92a2d1672ef488530f7778
+        dest: sql/vector--0.7.4.sql
+    license: PostgreSQL
+    copyright:
+      - "Portions Copyright (c) 1996-2024, PostgreSQL Global Development Group"
+      - "Portions Copyright (c) 1994, The Regents of the University of California"
+    type: pgxs
+    pg_majors: [14, 15, 16, 17]
+    control: vector
+    must_have: true
+    trusted: true
+    # OPTFLAGS="" drops the Makefile's -march=native (portable debs).
+    make_args: 'OPTFLAGS=""'
+    patches:
+      - compute/patches/pgvector.patch

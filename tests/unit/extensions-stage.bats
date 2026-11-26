@@ -430,6 +430,22 @@ deb_of() { echo "$B/deb/neon-postgresql-$2-${1//_/-}_1.0-1.trixie_amd64.deb"; }
   [ "$(printf '%s\n' "${lines[0]}" "${lines[2]}" "${lines[4]}" "${lines[5]}" "${lines[6]}" "${lines[7]}" "${lines[8]}" | sort -u | wc -l)" -eq 7 ]
 }
 
+@test "the sub-hash changes when a file under extensions/templates/cmake changes" {
+  run bash -c '
+    source "$1/build-all.sh"; ROOT="$2/root"; BUILDDIR="$2/b"; REF_SHA=x REPO=r
+    printf "a\t17\th1\n" >"$BUILDDIR/extensions/entry-hashes.tsv"
+    mkdir -p "$ROOT/extensions/templates/cmake/debian"
+    echo one >"$ROOT/extensions/templates/cmake/debian/rules"
+    ext_sub_hash a 17 img
+    echo two >"$ROOT/extensions/templates/cmake/debian/rules"
+    ext_sub_hash a 17 img
+    mkdir -p "$ROOT/extensions/templates/autotools/debian"; echo three >"$ROOT/extensions/templates/autotools/debian/rules"
+    ext_sub_hash a 17 img' _ "$ROOT" "$T"
+  [ "$status" -eq 0 ]
+  [ "${#lines[@]}" -eq 3 ]
+  [ "$(printf '%s\n' "${lines[@]}" | sort -u | wc -l)" -eq 3 ]
+}
+
 @test "the deps tag hashes the rendered controls of the batch, the builder and the -dev deb" {
   run bash -c '
     source "$1/build-all.sh"; BUILDDIR="$2/b"

@@ -1,0 +1,58 @@
+#!/usr/bin/make -f
+# pgvector for Neon PostgreSQL 17, installed under /opt/neon/v17.
+
+export PG_CONFIG := /opt/neon/v17/bin/pg_config
+export PATH := /opt/neon/v17/bin:$(PATH)
+
+TMPDIR_PKG := $(CURDIR)/debian/tmp
+
+# The minimum server version: epoch:major.minor of the installed -dev package,
+# e.g. 1:17.5+neon8475-1.trixie -> 1:17.5. The builder exports NEON_PG_MINOR;
+# a manual build derives it the same way.
+PG_MINOR = $(or $(NEON_PG_MINOR),$(shell dpkg-query -W -f='$${Version}' neon-postgresql-17-dev | sed -nE 's/^([0-9]+:)?([0-9]+)\.([0-9]+).*/\1\2.\3/p'))
+
+%:
+	dh $@
+
+# Upstream's Makefile is used as is: no autoreconf, no configure.
+override_dh_autoreconf:
+override_dh_update_autotools_config:
+override_dh_auto_configure:
+
+# The tree is pristine for the source package; builds start from a fresh unpack.
+override_dh_auto_clean:
+
+override_dh_auto_build:
+	sh debian/install-guard before 17
+	$(MAKE) PG_CONFIG=$(PG_CONFIG) OPTFLAGS=""
+
+# install guard: (snapshot taken before the build) the build and install must land in debian/tmp/opt/neon/v17 only,
+# must not write to the live /opt/neon/v17 and must not install a file
+# that neon-postgresql-17 (or its -dev package) already ships.
+override_dh_auto_install:
+	sh debian/install-guard pre-install 17
+	$(MAKE) install DESTDIR=$(TMPDIR_PKG) PG_CONFIG=$(PG_CONFIG) OPTFLAGS=""
+	sh debian/install-guard after 17
+	for c in vector; do f=$(TMPDIR_PKG)/opt/neon/v17/share/postgresql/extension/$$c.control; test -f "$$f" || { echo "missing control $$c.control ($$f)" >&2; exit 1; }; grep -qx "trusted = true" "$$f" || printf '\ntrusted = true\n' >>"$$f"; done
+
+override_dh_clean:
+	rm -rf debian/.install-guard
+	dh_clean
+
+# The modules live outside the ld.so search path: no ldconfig trigger.
+override_dh_makeshlibs:
+	dh_makeshlibs --no-scripts
+
+# Every file in debian/tmp must land in the package.
+override_dh_missing:
+	dh_missing --fail-missing
+
+override_dh_gencontrol:
+	test -n "$(PG_MINOR)" || { echo "cannot read the version of neon-postgresql-17-dev" >&2; exit 1; }
+	dh_gencontrol -- -Vneon:PgMinor=$(PG_MINOR)
+
+# Upstream regression tests need a running cluster; the verification levels cover them.
+override_dh_auto_test:
+
+# dwz chokes on / gains little from the large -g3 debug info.
+override_dh_dwz:

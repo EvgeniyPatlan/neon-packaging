@@ -1,0 +1,66 @@
+#!/usr/bin/make -f
+# @NAME@ for Neon PostgreSQL @PG_MAJOR@, installed under /opt/neon/v@PG_MAJOR@.
+
+include /usr/share/dpkg/buildopts.mk
+
+export PG_CONFIG := /opt/neon/v@PG_MAJOR@/bin/pg_config
+export PATH := /opt/neon/v@PG_MAJOR@/bin:$(PATH)
+
+TMPDIR_PKG := $(CURDIR)/debian/tmp
+
+# Parallelism comes from dpkg-buildpackage -j (the manifest's build_jobs, else the
+# CPU count); unset means 1.
+JOBS := $(or $(DEB_BUILD_OPTION_PARALLEL),1)
+
+# The minimum server version: epoch:major.minor of the installed -dev package,
+# e.g. 1:17.5+neon8475-1.trixie -> 1:17.5. The builder exports NEON_PG_MINOR;
+# a manual build derives it the same way.
+PG_MINOR = $(or $(NEON_PG_MINOR),$(shell dpkg-query -W -f='$${Version}' neon-postgresql-@PG_MAJOR@-dev | sed -nE 's/^([0-9]+:)?([0-9]+)\.([0-9]+).*/\1\2.\3/p'))
+
+%:
+	dh $@
+
+# ./autogen.sh (when the entry asks for it) and ./configure run in the configure step.
+override_dh_autoreconf:
+override_dh_update_autotools_config:
+
+# The tree is pristine for the source package; builds start from a fresh unpack.
+override_dh_auto_clean:
+
+override_dh_auto_configure:
+	sh debian/install-guard before @PG_MAJOR@
+	@AUTOGEN@ ./configure --prefix=/opt/neon/v@PG_MAJOR@ --with-pgconfig=$(PG_CONFIG) @CONFIGURE_ARGS@
+
+override_dh_auto_build:
+	$(MAKE) -j$(JOBS)
+
+# install guard: (snapshot taken before the build) the build and install must land in debian/tmp/opt/neon/v@PG_MAJOR@ only,
+# must not write to the live /opt/neon/v@PG_MAJOR@ and must not install a file
+# that neon-postgresql-@PG_MAJOR@ (or its -dev package) already ships.
+override_dh_auto_install:
+	sh debian/install-guard pre-install @PG_MAJOR@
+	$(MAKE) install DESTDIR=$(TMPDIR_PKG)
+	sh debian/install-guard after @PG_MAJOR@
+	@TRUSTED_STEP@
+
+override_dh_clean:
+	rm -rf debian/.install-guard
+	dh_clean
+
+# The modules live outside the ld.so search path: no ldconfig trigger.
+override_dh_makeshlibs:
+	dh_makeshlibs --no-scripts
+
+# Every file in debian/tmp must land in the package.
+override_dh_missing:
+	dh_missing --fail-missing
+
+override_dh_gencontrol:
+	test -n "$(PG_MINOR)" || { echo "cannot read the version of neon-postgresql-@PG_MAJOR@-dev" >&2; exit 1; }
+	dh_gencontrol -- -Vneon:PgMinor=$(PG_MINOR)
+
+# Upstream regression tests need a running cluster; the verification levels cover them.
+override_dh_auto_test:
+
+# dwz chokes on / gains little from the large -g3 debug info.
+override_dh_dwz:

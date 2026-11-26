@@ -1,0 +1,16 @@
+Source: neon-postgresql-17-pgvector
+Section: database
+Priority: optional
+Maintainer: Evgeniy Patlan <evgeniy.patlan@percona.com>
+Build-Depends: debhelper-compat (= 13), neon-postgresql-17-dev
+Standards-Version: 4.7.2
+Rules-Requires-Root: no
+Homepage: https://github.com/pgvector/pgvector
+
+Package: neon-postgresql-17-pgvector
+Architecture: any
+Depends: neon-postgresql-17 (>= ${neon:PgMinor}), ${shlibs:Depends}, ${misc:Depends}
+Description: pgvector extension for Neon PostgreSQL 17
+ The pgvector PostgreSQL extension,
+ version 0.8.0, built against the Neon
+ PostgreSQL 17 packages and installed under /opt/neon/v17.

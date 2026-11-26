@@ -68,6 +68,58 @@ extensions:
     trusted: false
     license: GPL-3+
     copyright: ["Copyright (C) 2016 C Author"]
+  cm:
+    version: "1.0"
+    source: {url: "file://$T/ext.tar.gz", sha256: $SHA}
+    type: cmake
+    pg_majors: [16, 17]
+    control: cm
+    trusted: false
+    license: MIT
+    copyright: ["Copyright (c) 2016 Cm Author"]
+    install_component: h3-pg
+    cmake_args: "-DFOO=bar -DX=file://\$(CURDIR)/a/b.zip"
+    per_major:
+      "16": {cmake_args: "-DONLY16=1"}
+  cmnc:
+    version: "1.0"
+    source: {url: "file://$T/ext.tar.gz", sha256: $SHA}
+    type: cmake
+    pg_majors: [17]
+    control: cmnc
+    trusted: false
+    license: MIT
+    copyright: ["Copyright (c) 2016 Cm Author"]
+  at:
+    version: "1.0"
+    source: {url: "file://$T/ext.tar.gz", sha256: $SHA}
+    type: autotools
+    pg_majors: [17]
+    control: [a, b]
+    trusted: true
+    autogen: true
+    configure_args: "--with-sfcgal=/usr/bin/sfcgal-config"
+    license: GPL-2+
+    copyright: ["Copyright (c) 2016 At Author"]
+  at2:
+    version: "1.0"
+    source: {url: "file://$T/ext.tar.gz", sha256: $SHA}
+    type: autotools
+    pg_majors: [17]
+    control: at2
+    trusted: false
+    license: MIT
+    copyright: ["Copyright (c) 2016 At Author"]
+  rj:
+    version: "1.0"
+    source: {url: "file://$T/ext.tar.gz", sha256: $SHA}
+    type: cmake
+    pg_majors: [17]
+    control: rj
+    trusted: false
+    build_jobs: 4
+    license: MIT
+    copyright: ["Copyright (c) 2016 Rj Author"]
 YAML
   export EXT_MANIFEST="$T/m.yaml" EXT_OVERRIDES_DIR="$T/ov"
   W="$T/w"
@@ -405,7 +457,7 @@ render() {
   grep -q '^export PG_CONFIG *[:]*= */opt/neon/v17/bin/pg_config' "$r"
   grep -q 'OPTFLAGS=""' "$r"
   grep -q 'trusted = true' "$r"
-  grep -q 'ext.control' "$r"
+  grep -q 'for c in ext;' "$r"
   grep -q 'dh_missing --fail-missing' "$r"
   grep -q 'dh_makeshlibs --no-scripts' "$r"
   grep -q 'install guard' "$r"
@@ -506,7 +558,7 @@ copyright_stanzas() { awk 'BEGIN { RS = "" } /^License: / { split($0, l, "\n"); 
 # --- install guard (debian/install-guard) ---------------------------------
 
 guard_setup() {
-  G="$ROOT/extensions/templates/pgxs/debian/install-guard"
+  G="$ROOT/extensions/templates/common/debian/install-guard"
   export GUARD_LIVE_ROOT="$T/live" GUARD_SRC_ROOT="$T/pkg"
   mkdir -p "$T/live/v17/bin" "$T/live/v17/lib/postgresql" "$T/pkg/debian"
   : >"$T/live/v17/bin/pg_config"
@@ -714,4 +766,176 @@ fake_install() {
   install_product_debs "$T/new" "$T/deb"
   [ "$(ls "$T/deb" | sort | paste -sd' ')" = \
     "neon-postgresql-16-pgjwt_0.2-1.trixie_amd64.deb neon-postgresql-17-pgjwt_0.2-1.trixie_all.deb neon-postgresql-17-pgjwtx_1-1.trixie_amd64.deb" ]
+}
+
+# --- cmake and autotools templates, control lists, build jobs ----------------
+
+@test "pgvector renders byte-identical to the golden tree" {
+  EXT_MANIFEST="$ROOT/tests/unit/fixtures/golden/pgvector.yaml" EXT_OVERRIDES_DIR="$T/none" render pgvector
+  run diff -r "$ROOT/tests/unit/fixtures/golden/pgvector-17" "$T/debian"
+  [ "$status" -eq 0 ]
+}
+
+@test "cmake: rules configure with pg_config, the component and the entry's cmake_args" {
+  render cm
+  r="$T/debian/rules"
+  grep -q -- '-DPostgreSQL_CONFIG=$(PG_CONFIG)' "$r"
+  grep -q -- '-DCMAKE_INSTALL_PREFIX=/opt/neon/v17' "$r"
+  grep -q -- '-GNinja' "$r"
+  grep -q -- '--component h3-pg' "$r"
+  grep -q -- '-DFOO=bar' "$r"
+  grep -q 'install-guard before 17' "$r"
+  grep -q 'install-guard after 17' "$r"
+  grep -q 'dh_missing --fail-missing' "$r"
+  [ "$(grep -c '@[A-Z_]*@' "$r")" -eq 0 ]
+  grep -q '^Build-Depends: .*cmake.*ninja-build' "$T/debian/control"
+}
+
+@test "cmake: a \$(CURDIR) argument is rendered literally for make to expand" {
+  render cm
+  grep -qF -- '-DX=file://$(CURDIR)/a/b.zip' "$T/debian/rules"
+}
+
+@test "cmake: per_major cmake_args replace the base value" {
+  WORKDIR="$W" PG_MAJOR=16 EXT_NAME=cm
+  # shellcheck source=../../extensions/extension_builder.sh
+  source "$B"
+  init_names
+  load_entry
+  render_debian "$T/debian"
+  grep -q -- '-DONLY16=1' "$T/debian/rules"
+  ! grep -q -- '-DFOO=bar' "$T/debian/rules"
+}
+
+@test "cmake: without install_component the install has no --component" {
+  render cmnc
+  grep -q 'cmake --install obj-neon *$' "$T/debian/rules"
+  ! grep -q -- '--component' "$T/debian/rules"
+}
+
+@test "cmake: --parallel follows DEB_BUILD_OPTIONS, 1 when unset" {
+  render cm
+  run make -n -f "$T/debian/rules" override_dh_auto_build DEB_BUILD_OPTIONS=parallel=4
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"cmake --build obj-neon --parallel 4"* ]]
+  run env -u DEB_BUILD_OPTIONS make -n -f "$T/debian/rules" override_dh_auto_build
+  [[ "$output" == *"cmake --build obj-neon --parallel 1"* ]]
+}
+
+@test "autotools: autogen: true renders ./autogen.sh then configure with the args" {
+  render at
+  r="$T/debian/rules"
+  grep -q './autogen.sh &&' "$r"
+  grep -q -- './configure --prefix=/opt/neon/v17 --with-pgconfig=$(PG_CONFIG) --with-sfcgal=/usr/bin/sfcgal-config' "$r"
+  grep -q 'install DESTDIR=$(TMPDIR_PKG)' "$r"
+  grep -q 'install-guard after 17' "$r"
+  [ "$(grep -c '@[A-Z_]*@' "$r")" -eq 0 ]
+}
+
+@test "autotools: without autogen there is no autogen.sh" {
+  render at2
+  ! grep -q 'autogen' "$T/debian/rules"
+  grep -q './configure --prefix=/opt/neon/v17' "$T/debian/rules"
+}
+
+@test "autotools: -j follows DEB_BUILD_OPTIONS, 1 when unset" {
+  render at2
+  run make -n -f "$T/debian/rules" override_dh_auto_build DEB_BUILD_OPTIONS=parallel=3
+  [[ "$output" == *"-j3"* ]]
+  run env -u DEB_BUILD_OPTIONS make -n -f "$T/debian/rules" override_dh_auto_build
+  [[ "$output" == *"-j1"* ]]
+}
+
+@test "the builder still rejects a type that is not pgxs, cmake or autotools" {
+  sed -i '0,/type: pgxs/s//type: scons/' "$T/m.yaml"
+  run build a --get_sources=1
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"unsupported type"* ]]
+}
+
+# trusted_run NAME DIR... -> renders NAME, runs its trusted step in make over a
+# fake debian/tmp holding DIR/<c>.control for each control name given
+trusted_run() {
+  local n="$1" c
+  shift
+  # shellcheck source=../../extensions/extension_builder.sh
+  source "$B"
+  WORKDIR="$W" PG_MAJOR=17 EXT_NAME="$n"
+  init_names
+  load_entry
+  mkdir -p "$T/tmp/opt/neon/v17/share/postgresql/extension"
+  for c in "$@"; do printf 'default_version = 1\n' >"$T/tmp/opt/neon/v17/share/postgresql/extension/$c.control"; done
+  printf 'TMPDIR_PKG := %s\nall:\n\t%s\n' "$T/tmp" "$(trusted_step)" >"$T/Makefile.trusted"
+  run make -f "$T/Makefile.trusted"
+}
+
+@test "trusted step over a control list appends to every control" {
+  trusted_run at a b
+  [ "$status" -eq 0 ]
+  for c in a b; do
+    [ "$(tail -n 1 "$T/tmp/opt/neon/v17/share/postgresql/extension/$c.control")" = "trusted = true" ]
+  done
+}
+
+@test "trusted step is idempotent" {
+  trusted_run at a b
+  run make -f "$T/Makefile.trusted"
+  [ "$status" -eq 0 ]
+  [ "$(grep -c 'trusted = true' "$T/tmp/opt/neon/v17/share/postgresql/extension/a.control")" -eq 1 ]
+}
+
+@test "trusted step with a missing control fails naming it" {
+  trusted_run at a
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"missing control b.control"* ]]
+}
+
+@test "a single string control still works for the trusted step" {
+  trusted_run a ext
+  [ "$status" -eq 0 ]
+  [ "$(tail -n 1 "$T/tmp/opt/neon/v17/share/postgresql/extension/ext.control")" = "trusted = true" ]
+}
+
+@test "an invalid name inside a control list is rejected" {
+  sed -i 's/control: \[a, b\]/control: [a, "b c"]/' "$T/m.yaml"
+  run build at --get_sources=1
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"invalid control name"* ]]
+}
+
+@test "trusted with no control at all is rejected" {
+  sed -i '/^  at:/,/^  at2:/s/    control: \[a, b\]//' "$T/m.yaml"
+  run build at --get_sources=1
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"trusted needs a control"* ]]
+}
+
+# deb_run NAME -> runs build_deb with the debian tools stubbed; records the dpkg-buildpackage args
+deb_run() {
+  mkdir -p "$T/bin" "$W/source_deb"
+  printf 'Version: 1.0-1\n' >"$W/source_deb/neon-postgresql-17-$1_1.0-1.dsc"
+  printf '#!/bin/sh\nprintf "1:17.5+neon1-1.trixie"\n' >"$T/bin/dpkg-query"
+  printf '#!/bin/sh\nmkdir -p "$3"\n' >"$T/bin/dpkg-source"
+  printf '#!/bin/sh\nexit 0\n' >"$T/bin/dch"
+  printf '#!/bin/sh\necho "$@" >>"%s/rec"\ntouch ../x_1_amd64.deb\n' "$T" >"$T/bin/dpkg-buildpackage"
+  chmod +x "$T"/bin/*
+  # shellcheck source=../../extensions/extension_builder.sh
+  source "$B"
+  WORKDIR="$W" PG_MAJOR=17 EXT_NAME="$1"
+  init_names
+  load_entry
+  get_system() { OS_NAME=trixie; }
+  refresh_local_repo() { :; }
+  PATH="$T/bin:$PATH" build_deb
+}
+
+@test "build_jobs: 4 gives dpkg-buildpackage -j4" {
+  deb_run rj
+  grep -q -- ' -j4\b' "$T/rec"
+  ! grep -q -- '-jauto' "$T/rec"
+}
+
+@test "without build_jobs dpkg-buildpackage runs with -jauto" {
+  deb_run cm
+  grep -q -- '-jauto' "$T/rec"
 }

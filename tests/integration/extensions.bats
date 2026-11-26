@@ -9,12 +9,13 @@
 # build-all.sh's ext_cmd; the extensions stage itself is unit-tested
 # (tests/unit/extensions-stage.bats).
 
-# it_deps_tag NN BUILDER -> neon-deps:ext-NN-<hash of control template, builder, -dev deb>
+# it_deps_tag NN BUILDER NAME -> neon-deps:ext-NN-<hash of control template, name, builder, -dev deb>
 # (computed before the sources exist, so it cannot hash the rendered control
-# as the stage's ext_deps_tag does)
+# as the stage's ext_deps_tag does; the name keeps a cmake fixture, whose
+# Build-Depends differ, off the image of an extension built before)
 it_deps_tag() {
-  local nn="$1" builder="$2" hash
-  hash="$(inputs_hash "$ROOT/extensions/templates/pgxs/debian/control.in" "$builder" "$(pg_dev_debs "$nn")")"
+  local nn="$1" builder="$2" name="$3" hash
+  hash="$(inputs_hash "$ROOT/extensions/templates/common/debian/control.in" "name=$name" "$builder" "$(pg_dev_debs "$nn")")"
   printf 'neon-deps:ext-%s-%s\n' "$nn" "${hash:0:12}"
 }
 
@@ -30,7 +31,7 @@ ext_build() (
   BRANCH="$(prop_get "$B/build-all.properties" NEON_REF)"
   REF_SHA="$(prop_get "$B/build-all.properties" NEON_REF_SHA)"
   builder="$(require_builder_image)"
-  three_container_build "extension $name $nn" "$builder" "$(it_deps_tag "$nn" "$builder")" \
+  three_container_build "extension $name $nn" "$builder" "$(it_deps_tag "$nn" "$builder" "$name")" \
     ext_cmd extension_builder.sh "$nn" "--name=$name"
 )
 
@@ -147,4 +148,51 @@ YAML
   [[ "$output" == *"install guard"* ]]
   [[ "$output" == *"escape"* ]]
   [ -z "$(ls "$B"/deb/neon-postgresql-17-escapee_* 2>/dev/null)" ]
+}
+
+# cmake_fixture COMPONENT -> builds tests/unit/fixtures/cmake-ext as an extension
+# of major 17 (install_component COMPONENT, none when empty); output in $B/fixture-cmake
+cmake_fixture() {
+  local fx="$B/fixture-cmake" sha comp=""
+  rm -rf "$fx"
+  mkdir -p "$fx/up"
+  cp -r "$ROOT/tests/unit/fixtures/cmake-ext" "$fx/up/cmakeext-1.0"
+  tar -C "$fx/up" -czf "$fx/cmakeext.tar.gz" cmakeext-1.0
+  sha="$(sha256sum "$fx/cmakeext.tar.gz" | cut -d' ' -f1)"
+  if [ -n "$1" ]; then comp="    install_component: $1"; fi
+  cat >"$fx/extensions.yaml" <<YAML
+extensions:
+  cmakeext:
+    version: "1.0"
+    source: {url: "file:///build/fixture-cmake/cmakeext.tar.gz", sha256: $sha}
+    license: MIT
+    copyright: ["Copyright (c) 2026, Cmakeext Authors"]
+    type: cmake
+    pg_majors: [17]
+    control: cmakeext
+    trusted: true
+$comp
+YAML
+  ext_build cmakeext 17 /build/fixture-cmake/extensions.yaml
+}
+
+@test "a cmake extension with install_component builds a deb holding only opt/neon/v17" {
+  run cmake_fixture pgmod
+  [ "$status" -eq 0 ] || { echo "$output" | tail -n 60 >&3; false; }
+  deb="$(ls "$B"/deb/neon-postgresql-17-cmakeext_1.0-1.trixie_amd64.deb)"
+  run dpkg-deb -c "$deb"
+  [[ "$output" == *" ./opt/neon/v17/lib/postgresql/cmakeext.so"* ]]
+  [[ "$output" == *" ./opt/neon/v17/share/postgresql/extension/cmakeext.control"* ]]
+  [[ "$output" != *"usr/local"* ]]
+  # nothing but the prefix and debhelper's own usr/share/{doc,lintian}
+  [ -z "$(dpkg-deb --fsys-tarfile "$deb" | tar -t | grep -vE '^\./(opt(/neon(/v17(/.*)?)?)?|usr(/share(/(doc|lintian)(/.*)?)?)?)?/?$')" ]
+}
+
+@test "a cmake extension without install_component fails the install guard naming usr/local/share" {
+  rm -f "$B"/deb/neon-postgresql-17-cmakeext_*
+  run cmake_fixture ""
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"install guard"* ]] || { echo "$output" | tail -n 60 >&3; false; }
+  [[ "$output" == *"usr/local/share"* ]]
+  [ -z "$(ls "$B"/deb/neon-postgresql-17-cmakeext_* 2>/dev/null)" ]
 }

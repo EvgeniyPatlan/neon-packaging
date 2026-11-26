@@ -25,7 +25,7 @@ source "$SCRIPT_DIR/lib/manifest.sh"
 
 : "${EXT_MANIFEST:=$ROOT/common/extensions.yaml}"
 : "${EXT_OVERRIDES_DIR:=$SCRIPT_DIR/overrides}"
-TEMPLATE_DIR="$SCRIPT_DIR/templates/pgxs/debian"
+TEMPLATES_DIR="$SCRIPT_DIR/templates"
 LICENSE_DIR="$SCRIPT_DIR/templates/licenses"
 # Fixed mtime for every tarball member, so the orig tarball is reproducible.
 TARBALL_MTIME=946684800
@@ -69,7 +69,8 @@ ext_die() { die "$EXT_NAME v$PG_MAJOR: $*"; }
 entry_field() { jq -r "$1" <<<"$ENTRY"; }
 
 # load_entry -> sets ENTRY (merged manifest entry for this major), PKG, PRODUCT,
-# VERSION, RELEASE, CONTROL, TRUSTED, MAKE_ARGS, DEB_ARCH. Needs init_names. The manifest
+# VERSION, RELEASE, TYPE, CONTROLS (array: one name per control file, none only for a
+# test.skip_create entry), TRUSTED, MAKE_ARGS, BUILD_JOBS, DEB_ARCH. Needs init_names. The manifest
 # is trusted but its values end up in debian/rules and file paths, so the ones
 # that matter are checked again here.
 load_entry() {
@@ -88,7 +89,9 @@ load_entry() {
   VERSION="$(entry_field '.version')"
   RELEASE="$(entry_field '.release // empty')"
   RELEASE="${RELEASE:-$DEB_RELEASE_EXT}"
-  CONTROL="$(entry_field '.control // empty')"
+  TYPE="$(entry_field '.type // empty')"
+  mapfile -t CONTROLS < <(entry_field '(.control // empty) | if type == "array" then .[] else . end | tostring')
+  BUILD_JOBS="$(entry_field '.build_jobs // empty')"
   TRUSTED="$(entry_field '.trusted | if type == "boolean" then tostring else "invalid" end')"
   MAKE_ARGS="$(entry_field '.make_args // ""')"
   LICENSE="$(entry_field '.license // empty')"
@@ -96,7 +99,11 @@ load_entry() {
 
   [[ "$TRUSTED" != invalid ]] || ext_die "trusted must be a boolean (true or false), got $(entry_field '.trusted | tojson')"
   check_build_args
-  [[ "$(entry_field '.type')" == pgxs ]] || ext_die "unsupported type '$(entry_field '.type')' (only pgxs)"
+  case "$TYPE" in
+    pgxs | cmake | autotools) ;;
+    *) ext_die "unsupported type '$TYPE' (pgxs, cmake or autotools)" ;;
+  esac
+  [[ -z "$BUILD_JOBS" || "$BUILD_JOBS" =~ ^[0-9]+$ ]] || ext_die "invalid build_jobs '$BUILD_JOBS'"
   [[ "$VERSION" =~ ^[0-9][A-Za-z0-9.+~]*$ ]] || ext_die "invalid version '$VERSION'"
   [[ "$RELEASE" =~ ^[0-9]+$ ]] || ext_die "invalid release '$RELEASE'"
   [[ "$DEB_ARCH" == all || "$DEB_ARCH" == any ]] || ext_die "arch must be all or any, got '$DEB_ARCH'"
@@ -108,8 +115,10 @@ load_entry() {
   while IFS= read -r d; do
     [[ -n "$d" && "$d" != *@* ]] || ext_die "invalid copyright line '$d' (non-empty, no e-mail addresses)"
   done < <(entry_field '.copyright[] | tostring | gsub("[\r\n]"; " ")')
-  [[ -z "$CONTROL" || "$CONTROL" =~ ^[A-Za-z0-9_-]+$ ]] || ext_die "invalid control name '$CONTROL'"
-  if [[ "$TRUSTED" == true && -z "$CONTROL" ]]; then ext_die "trusted needs a control name"; fi
+  for d in "${CONTROLS[@]}"; do
+    [[ "$d" =~ ^[A-Za-z0-9_-]+$ ]] || ext_die "invalid control name '$d'"
+  done
+  if [[ "$TRUSTED" == true && ${#CONTROLS[@]} -eq 0 ]]; then ext_die "trusted needs a control name"; fi
   # make_args lands verbatim in a make recipe: no shell or make metacharacters.
   local re='^[-A-Za-z0-9_ =.,:/+%'\''"]*$'
   [[ "$MAKE_ARGS" =~ $re ]] || ext_die "make_args contains characters that are not allowed: $MAKE_ARGS"
@@ -296,15 +305,36 @@ get_sources() {
 
 # --- debian/ ----------------------------------------------------------
 
-# trusted_step -> the recipe line (without leading tab) that marks the control file trusted
+# trusted_step -> the recipe line (without leading tab) that marks every control file of the
+# entry trusted; it fails naming a control that the install did not produce.
 trusted_step() {
   if [[ "$TRUSTED" != true ]]; then
     printf ':\n'
     return 0
   fi
   # shellcheck disable=SC2016  # make and sh expand these, not us
-  printf 'f=$(TMPDIR_PKG)/opt/neon/v%s/share/postgresql/extension/%s.control; test -f "$$f" || { echo "missing $$f" >&2; exit 1; }; grep -qx "trusted = true" "$$f" || printf '\''\\ntrusted = true\\n'\'' >>"$$f"\n' \
-    "$PG_MAJOR" "$CONTROL"
+  printf 'for c in %s; do f=$(TMPDIR_PKG)/opt/neon/v%s/share/postgresql/extension/$$c.control; test -f "$$f" || { echo "missing control $$c.control ($$f)" >&2; exit 1; }; grep -qx "trusted = true" "$$f" || printf '\''\\ntrusted = true\\n'\'' >>"$$f"; done\n' \
+    "${CONTROLS[*]}" "$PG_MAJOR"
+}
+
+# type_build_deps -> ", pkg, pkg" the template of this type needs to build, not
+# derivable from the manifest's own build_depends
+type_build_deps() {
+  case "$TYPE" in
+    cmake) printf ', cmake, ninja-build' ;;
+    autotools)
+      if [[ "$(entry_field '.autogen // false')" == true ]]; then
+        printf ', autoconf, automake, libtool, pkg-config'
+      fi
+      ;;
+  esac
+}
+
+# layer_templates DEST -> the common debian/ template with this type's files laid over it
+layer_templates() {
+  mkdir -p "$1"
+  cp -a "$TEMPLATES_DIR/common/debian/." "$1/"
+  cp -a "$TEMPLATES_DIR/$TYPE/debian/." "$1/"
 }
 
 # homepage_line -> "Homepage: https://github.com/<owner>/<repo>" for a github.com
@@ -338,9 +368,17 @@ fill_copyright_holders() {
   mv -f "$f.new" "$f"
 }
 
+# install_component_arg -> "--component C" for a cmake entry with install_component, else nothing
+install_component_arg() {
+  local c
+  c="$(entry_field '.install_component // empty')"
+  if [[ -n "$c" ]]; then printf -- '--component %s' "$c"; fi
+}
+
 # render_debian DEST -> the debian/ tree for this entry merged into DEST
 render_debian() {
-  local dest="$1" tmp build_deps="" ext_deps="" runtime_deps="" d
+  local dest="$1" tmp layered build_deps="" ext_deps="" runtime_deps="" d autogen=""
+  build_deps="$(type_build_deps)"
   while IFS= read -r d; do
     [[ -z "$d" ]] || build_deps+=", $d"
   done < <(entry_field '(.build_depends // [])[]')
@@ -351,13 +389,19 @@ render_debian() {
     [[ -z "$d" ]] || runtime_deps+="$d, "
   done < <(entry_field '(.runtime_depends // [])[]')
 
+  [[ "$(entry_field '.autogen // false')" != true ]] || autogen="./autogen.sh &&"
+  layered="$(mktemp -d)"
+  layer_templates "$layered"
   tmp="$(mktemp -d)"
-  render_template "$TEMPLATE_DIR" "$tmp" "PRODUCT=$PRODUCT" "PG_MAJOR=$PG_MAJOR" \
+  render_template "$layered" "$tmp" "PRODUCT=$PRODUCT" "PG_MAJOR=$PG_MAJOR" \
     "NAME=$EXT_NAME" "VERSION=$VERSION" "MAINTAINER=$MAINTAINER" \
     "SOURCE_URL=$(entry_field '.source.url')" "HOMEPAGE_LINE=$(homepage_line)" "BUILD_DEPS=$build_deps" \
     "LICENSE=$LICENSE" "ARCH=$DEB_ARCH" \
     "EXT_DEPS=$ext_deps" "RUNTIME_DEPS=$runtime_deps" "MAKE_ARGS=$MAKE_ARGS" \
-    "TRUSTED_STEP=$(trusted_step)"
+    "TRUSTED_STEP=$(trusted_step)" "CMAKE_ARGS=$(entry_field '.cmake_args // ""')" \
+    "INSTALL_COMPONENT=$(install_component_arg)" "AUTOGEN=$autogen" \
+    "CONFIGURE_ARGS=$(entry_field '.configure_args // ""')"
+  rm -rf "$layered"
   # an empty HOMEPAGE_LINE leaves two blank lines between the stanzas: squeeze them
   cat -s "$tmp/control.in" >"$tmp/control"
   rm -f "$tmp/control.in"
@@ -365,7 +409,6 @@ render_debian() {
   fill_copyright_holders "$tmp/copyright"
   append_license_texts "$tmp/copyright"
   mv "$tmp/lintian-overrides.in" "$tmp/$PRODUCT.lintian-overrides"
-  printf 'opt/neon/v%s\n' "$PG_MAJOR" >"$tmp/$PRODUCT.install"
   if [[ -d "$EXT_OVERRIDES_DIR/$EXT_NAME/debian" ]]; then
     cp -a "$EXT_OVERRIDES_DIR/$EXT_NAME/debian/." "$tmp/"
   fi
@@ -442,7 +485,7 @@ build_deb() {
     cd "$src"
     dch -D "$OS_NAME" --force-distribution \
       -v "$(deb_version "$upstream" "$release" "$OS_NAME")" "Build for $OS_NAME."
-    dpkg-buildpackage -b -us -uc -jauto
+    dpkg-buildpackage -b -us -uc "-j${BUILD_JOBS:-auto}"
   )
   install_product_debs "$bdir" "$WORKDIR/deb"
   refresh_local_repo "$WORKDIR/deb" "$WORKDIR/repo"
