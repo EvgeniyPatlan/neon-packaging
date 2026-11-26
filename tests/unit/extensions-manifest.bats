@@ -347,7 +347,9 @@ setup() {
     run ext_entry_json "$M" rdkit "$nn"
     [ "$(jq -r '.version + " " + .source.url + " " + .source.sha256' <<<"$output")" = \
       "2023.03.3 https://github.com/rdkit/rdkit/archive/refs/tags/Release_2023_03_3.tar.gz bdbf9a2e6988526bfeb8c56ce3cdfe2998d60ac289078e2215374288185e8c8d" ]
-    [[ "$(jq -r .cmake_args <<<"$output")" == *" -DCMAKE_C_FLAGS=-Wno-error=int-conversion"* ]]
+    # _INIT keeps dpkg-buildflags' CFLAGS (hardening); plain CMAKE_C_FLAGS would replace them
+    [[ " $(jq -r .cmake_args <<<"$output") " == *" -DCMAKE_C_FLAGS_INIT=-Wno-error=int-conversion "* ]]
+    [[ "$(jq -r .cmake_args <<<"$output")" != *"-DCMAKE_C_FLAGS="* ]]
     [ "$(jq -r '.extra_sources | map(.dest + " " + (.extract // false | tostring)) | join(",")' <<<"$output")" = \
       "neon-externals/INCHI-1-SRC.zip false,neon-externals/AvalonToolkit_2.0.5-pre.3.tar.gz false,External/CoordGen/maeparser true,External/CoordGen/coordgen true,External/catch/catch true" ]
   done

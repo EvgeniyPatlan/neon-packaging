@@ -743,8 +743,10 @@ extensions:
       -DFETCHCONTENT_FULLY_DISCONNECTED=ON
       -DFETCHCONTENT_SOURCE_DIR_CATCH2=$(CURDIR)/External/catch2
     per_major:
-      # Release_2023_03_3 fails with gcc 14 (-Wint-conversion is an error) in the cartridge's
-      # C code (DatumGetPointer() on pointers, 4 sites): -Wno-error=int-conversion.
+      # Release_2023_03_3's cartridge C code passes pointers to DatumGetPointer(), which PG16
+      # made an inline function (fmgr.h:241): gcc 14 makes that -Wint-conversion an error.
+      # -Wno-error=int-conversion on 14-16 (a no-op on 14/15). _INIT, not CMAKE_C_FLAGS: cmake
+      # still seeds the C flags from dpkg-buildflags' CFLAGS (hardening) and appends this.
       14:
         version: "2023.03.3"
         source:
@@ -793,7 +795,7 @@ extensions:
           -DRDK_BUILD_FREETYPE_SUPPORT=OFF
           -DINCHI_URL=file://$(CURDIR)/neon-externals/INCHI-1-SRC.zip
           -DAVALONTOOLS_URL=file://$(CURDIR)/neon-externals/AvalonToolkit_2.0.5-pre.3.tar.gz
-          -DCMAKE_C_FLAGS=-Wno-error=int-conversion
+          -DCMAKE_C_FLAGS_INIT=-Wno-error=int-conversion
       15:
         version: "2023.03.3"
         source:
@@ -842,7 +844,7 @@ extensions:
           -DRDK_BUILD_FREETYPE_SUPPORT=OFF
           -DINCHI_URL=file://$(CURDIR)/neon-externals/INCHI-1-SRC.zip
           -DAVALONTOOLS_URL=file://$(CURDIR)/neon-externals/AvalonToolkit_2.0.5-pre.3.tar.gz
-          -DCMAKE_C_FLAGS=-Wno-error=int-conversion
+          -DCMAKE_C_FLAGS_INIT=-Wno-error=int-conversion
       16:
         version: "2023.03.3"
         source:
@@ -891,7 +893,7 @@ extensions:
           -DRDK_BUILD_FREETYPE_SUPPORT=OFF
           -DINCHI_URL=file://$(CURDIR)/neon-externals/INCHI-1-SRC.zip
           -DAVALONTOOLS_URL=file://$(CURDIR)/neon-externals/AvalonToolkit_2.0.5-pre.3.tar.gz
-          -DCMAKE_C_FLAGS=-Wno-error=int-conversion
+          -DCMAKE_C_FLAGS_INIT=-Wno-error=int-conversion
     install_component: pgsql
     # ~0.8 GB per compiler job: cap the parallelism instead of using every CPU.
     build_jobs: 4
