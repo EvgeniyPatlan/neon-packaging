@@ -1011,3 +1011,25 @@ deb_run() {
   deb_run cm
   grep -q -- '-jauto' "$T/rec"
 }
+
+# Review Focus 5 on the real rdkit entry: build_jobs caps both the dpkg-buildpackage -j and
+# the cmake --parallel the rendered rules run, and only the pgsql component is installed.
+@test "real rdkit entry: dpkg-buildpackage -j4, cmake --parallel 4, install --component pgsql" {
+  local nn
+  export EXT_MANIFEST="$ROOT/common/extensions.yaml" EXT_OVERRIDES_DIR="$ROOT/extensions/overrides"
+  deb_run rdkit
+  grep -q -- ' -j4\b' "$T/rec"
+  ! grep -q -- '-jauto' "$T/rec"
+  for nn in 14 17; do
+    rm -rf "$T/debian"
+    WORKDIR="$W" PG_MAJOR="$nn" EXT_NAME=rdkit
+    init_names
+    load_entry
+    render_debian "$T/debian"
+    run make -n -f "$T/debian/rules" override_dh_auto_build DEB_BUILD_OPTIONS=parallel=4
+    [ "$status" -eq 0 ]
+    [[ "$output" == *"cmake --build obj-neon --parallel 4"* ]]
+    grep -qx $'\tDESTDIR=$(TMPDIR_PKG) cmake --install obj-neon --component pgsql' "$T/debian/rules"
+    grep -q -- "-DPostgreSQL_TYPE_INCLUDE_DIR=/opt/neon/v$nn/include/postgresql/server" "$T/debian/rules"
+  done
+}

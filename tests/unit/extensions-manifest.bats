@@ -256,16 +256,16 @@ setup() {
   done
 }
 
-@test "the real manifest plans the 23 batch (a) extensions, postgis, h3-pg and pgrouting; must_have is exactly the five" {
+@test "the real manifest plans the 23 batch (a) extensions, postgis, h3-pg, pgrouting and rdkit; must_have is exactly the five" {
   run ext_plan "$M" all
   [ "$status" -eq 0 ]
-  [ "${#lines[@]}" -eq 26 ]
+  [ "${#lines[@]}" -eq 27 ]
   [ "$(awk -F'\t' '$5 == 1 { print $1 }' <<<"$output" | LC_ALL=C sort | paste -sd,)" = "pg_cron,pg_partman,pgaudit,pgvector,postgis" ]
   # pgauditlogtofile comes after the pgaudit it depends on
   [ "$(grep -nP '^pgaudit\t' <<<"$output" | cut -d: -f1)" -lt "$(grep -nP '^pgauditlogtofile\t' <<<"$output" | cut -d: -f1)" ]
   run ext_entry_hashes "$M" all
-  # 25 x 4 majors + online_advisor on 17 only
-  [ "${#lines[@]}" -eq 101 ]
+  # 26 x 4 majors + online_advisor on 17 only
+  [ "${#lines[@]}" -eq 105 ]
 }
 
 @test "the real manifest: postgis is one autotools package with seven controls, 3.3.3 on 14-16 and 3.5.0 on 17" {
@@ -319,6 +319,47 @@ setup() {
   [ "$(jq -r '.version + " " + .source.url' <<<"$output")" = "3.6.2 https://github.com/pgRouting/pgrouting/archive/v3.6.2.tar.gz" ]
   [ "$(jq -r '.patches // [] | length' <<<"$output")" = 0 ]
   [ "$(jq -r '[.type, .trusted, .license, (.build_depends | join(","))] | join(" ")' <<<"$output")" = "cmake true GPL-2+ libboost-dev,libboost-graph-dev" ]
+}
+
+@test "the real manifest: rdkit 2023.03.3 on 14-16 and 2024.09.1 on 17, pgsql component, offline externals" {
+  local nn args
+  run ext_plan "$M" all
+  [ "$status" -eq 0 ]
+  [ "$(awk -F'\t' '$1 == "rdkit" { print $2 "|" $3 "|" $4 "|" $5 "|" $6 }' <<<"$output")" = "rdkit|14 15 16 17|-|0|rdkit" ]
+  for nn in 14 15 16 17; do
+    run ext_entry_json "$M" rdkit "$nn"
+    [ "$status" -eq 0 ]
+    [ "$(jq -r '[.type, .install_component, .build_jobs, .trusted, .license] | join(" ")' <<<"$output")" = "cmake pgsql 4 true BSD-3-Clause" ]
+    [ "$(jq -r '.build_depends | join(",")' <<<"$output")" = \
+      "libboost-iostreams-dev,libboost-regex-dev,libboost-serialization-dev,libboost-system-dev,libeigen3-dev" ]
+    args="$(jq -r .cmake_args <<<"$output")"
+    [[ " $args " == *" -DPostgreSQL_INCLUDE_DIR=/opt/neon/v$nn/include "* ]]
+    [[ " $args " == *" -DPostgreSQL_TYPE_INCLUDE_DIR=/opt/neon/v$nn/include/postgresql/server "* ]]
+    [[ " $args " == *" -DPostgreSQL_LIBRARY_DIR=/opt/neon/v$nn/lib "* ]]
+    [[ " $args " == *" -DRDK_BUILD_PGSQL=ON -DRDK_PGSQL_STATIC=ON "* ]]
+    [[ " $args " == *' -DINCHI_URL=file://$(CURDIR)/neon-externals/INCHI-1-SRC.zip '* ]]
+    [[ " $args " == *' -DAVALONTOOLS_URL=file://$(CURDIR)/neon-externals/AvalonToolkit_2.0.5-pre.3.tar.gz '* ]]
+    # no other major's prefix, and nothing the cmake template already passes
+    ! grep -qE "/opt/neon/v(1[^${nn: -1}]|[^1])" <<<"$args"
+    ! grep -qE -- '-DCMAKE_BUILD_TYPE|-DPostgreSQL_CONFIG|-GNinja' <<<"$args"
+  done
+  for nn in 14 15 16; do
+    run ext_entry_json "$M" rdkit "$nn"
+    [ "$(jq -r '.version + " " + .source.url + " " + .source.sha256' <<<"$output")" = \
+      "2023.03.3 https://github.com/rdkit/rdkit/archive/refs/tags/Release_2023_03_3.tar.gz bdbf9a2e6988526bfeb8c56ce3cdfe2998d60ac289078e2215374288185e8c8d" ]
+    [[ "$(jq -r .cmake_args <<<"$output")" == *" -DCMAKE_C_FLAGS=-Wno-error=int-conversion"* ]]
+    [ "$(jq -r '.extra_sources | map(.dest + " " + (.extract // false | tostring)) | join(",")' <<<"$output")" = \
+      "neon-externals/INCHI-1-SRC.zip false,neon-externals/AvalonToolkit_2.0.5-pre.3.tar.gz false,External/CoordGen/maeparser true,External/CoordGen/coordgen true,External/catch/catch true" ]
+  done
+  run ext_entry_json "$M" rdkit 17
+  [ "$(jq -r '.version + " " + .source.url + " " + .source.sha256' <<<"$output")" = \
+    "2024.09.1 https://github.com/rdkit/rdkit/archive/refs/tags/Release_2024_09_1.tar.gz 034c00d6e9de323506834da03400761ed8c3721095114369d06805409747a60f" ]
+  args="$(jq -r .cmake_args <<<"$output")"
+  [[ "$args" != *"int-conversion"* ]]
+  [[ " $args " == *' -DPUBCHEMSHAPE_URL=file://$(CURDIR)/neon-externals/27f063f.tar.gz '* ]]
+  [[ " $args " == *' -DFETCHCONTENT_FULLY_DISCONNECTED=ON -DFETCHCONTENT_SOURCE_DIR_CATCH2=$(CURDIR)/External/catch2 '* ]]
+  [ "$(jq -r '.extra_sources | map(.dest + " " + (.extract // false | tostring)) | join(",")' <<<"$output")" = \
+    "neon-externals/INCHI-1-SRC.zip false,neon-externals/AvalonToolkit_2.0.5-pre.3.tar.gz false,neon-externals/27f063f.tar.gz false,External/CoordGen/maeparser true,External/CoordGen/coordgen true,External/catch2 true" ]
 }
 
 @test "every override patch is listed by its entry and starts with a header saying why" {
