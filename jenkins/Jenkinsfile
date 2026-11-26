@@ -21,6 +21,8 @@ pipeline {
     // Keep in sync with NEON_REPO in common/versions.sh (checked by tests/unit/jenkinsfile.bats).
     string(name: 'NEON_REPO', defaultValue: 'https://github.com/EvgeniyPatlan/neon.git', description: 'neon git repository')
     string(name: 'NEON_BRANCH', defaultValue: 'main', description: 'neon branch, tag or sha')
+    // Part of every stage's hash inputs: every build-all.sh call passes the same value.
+    string(name: 'EXTENSIONS', defaultValue: 'all', description: 'extensions to build: all, none or a,b,.. (closed over depends)')
     booleanParam(name: 'FORCE', defaultValue: false, description: 'ignore stamps and rebuild every stage')
   }
 
@@ -39,7 +41,7 @@ pipeline {
       steps {
         sh '''
           ./build-all.sh --builddir="$WORKSPACE/build" --repo="$NEON_REPO" \
-            --branch="$NEON_BRANCH" --stages=builder-image $FORCE_ARG
+            --branch="$NEON_BRANCH" --extensions="$EXTENSIONS" --stages=builder-image $FORCE_ARG
         '''
       }
     }
@@ -48,7 +50,7 @@ pipeline {
       steps {
         sh '''
           ./build-all.sh --builddir="$WORKSPACE/build" --repo="$NEON_REPO" \
-            --branch="$NEON_BRANCH" --stages=postgres $FORCE_ARG
+            --branch="$NEON_BRANCH" --extensions="$EXTENSIONS" --stages=postgres $FORCE_ARG
         '''
       }
     }
@@ -57,7 +59,7 @@ pipeline {
       steps {
         sh '''
           ./build-all.sh --builddir="$WORKSPACE/build" --repo="$NEON_REPO" \
-            --branch="$NEON_BRANCH" --stages=neon $FORCE_ARG
+            --branch="$NEON_BRANCH" --extensions="$EXTENSIONS" --stages=neon $FORCE_ARG
         '''
       }
     }
@@ -66,7 +68,7 @@ pipeline {
       steps {
         sh '''
           ./build-all.sh --builddir="$WORKSPACE/build" --repo="$NEON_REPO" \
-            --branch="$NEON_BRANCH" --stages=extensions $FORCE_ARG
+            --branch="$NEON_BRANCH" --extensions="$EXTENSIONS" --stages=extensions $FORCE_ARG
         '''
       }
     }
@@ -75,7 +77,7 @@ pipeline {
       steps {
         sh '''
           ./build-all.sh --builddir="$WORKSPACE/build" --repo="$NEON_REPO" \
-            --branch="$NEON_BRANCH" --stages=images $FORCE_ARG
+            --branch="$NEON_BRANCH" --extensions="$EXTENSIONS" --stages=images $FORCE_ARG
         '''
       }
     }
@@ -84,7 +86,7 @@ pipeline {
       steps {
         sh '''
           ./build-all.sh --builddir="$WORKSPACE/build" --repo="$NEON_REPO" \
-            --branch="$NEON_BRANCH" --stages=test-l1 $FORCE_ARG
+            --branch="$NEON_BRANCH" --extensions="$EXTENSIONS" --stages=test-l1 $FORCE_ARG
         '''
       }
     }
@@ -93,7 +95,7 @@ pipeline {
       steps {
         sh '''
           ./build-all.sh --builddir="$WORKSPACE/build" --repo="$NEON_REPO" \
-            --branch="$NEON_BRANCH" --stages=test-l2 $FORCE_ARG
+            --branch="$NEON_BRANCH" --extensions="$EXTENSIONS" --stages=test-l2 $FORCE_ARG
         '''
       }
     }
@@ -102,7 +104,7 @@ pipeline {
       steps {
         sh '''
           ./build-all.sh --builddir="$WORKSPACE/build" --repo="$NEON_REPO" \
-            --branch="$NEON_BRANCH" --stages=test-l3 $FORCE_ARG
+            --branch="$NEON_BRANCH" --extensions="$EXTENSIONS" --stages=test-l3 $FORCE_ARG
         '''
       }
     }
@@ -126,7 +128,7 @@ pipeline {
     }
     always {
       junit allowEmptyResults: true, testResults: 'build/test-results/*.xml'
-      archiveArtifacts artifacts: 'build/source_tarball/**,build/source_deb/**,build/deb/**,build/images/**,build/logs/**,build/build-manifest.json', allowEmptyArchive: true
+      archiveArtifacts artifacts: 'build/source_tarball/**,build/source_deb/**,build/deb/**,build/images/**,build/extensions/**,build/logs/**,build/build-manifest.json', allowEmptyArchive: true
     }
   }
 }

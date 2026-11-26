@@ -40,13 +40,13 @@ stage_timeouts() {
 }
 
 @test "every parameter is declared and passed to build-all.sh" {
-  for p in NEON_REPO NEON_BRANCH FORCE AGENT_LABEL; do
+  for p in NEON_REPO NEON_BRANCH EXTENSIONS FORCE AGENT_LABEL; do
     jf_code | grep -Eq "(string|booleanParam)\(name: '$p'"
   done
   # each build-all.sh invocation (a sh step) passes every param
   n=$(jf_code | grep -c -e '--stages=')
   [ "$n" -eq 8 ]
-  for pat in '--repo="\$NEON_REPO"' '--branch="\$NEON_BRANCH"' '\$FORCE_ARG'; do
+  for pat in '--repo="\$NEON_REPO"' '--branch="\$NEON_BRANCH"' '--extensions="\$EXTENSIONS"' '\$FORCE_ARG'; do
     [ "$(jf_code | grep -c -e "$pat")" -ge "$n" ]
   done
   jf_code | grep -q "FORCE_ARG *= *\"\${params.FORCE ? '--force' : ''}\""
@@ -56,7 +56,7 @@ stage_timeouts() {
 
 @test "parameters are never interpolated by Groovy into sh steps" {
   # The only allowed interpolation is the boolean FORCE in the environment block.
-  if jf_code | grep -v '^ *FORCE_ARG = ' | grep -E '\$\{ *(params\.)?(NEON_REPO|NEON_BRANCH|FORCE|NEON_)'; then false; fi
+  if jf_code | grep -v '^ *FORCE_ARG = ' | grep -E '\$\{ *(params\.)?(NEON_REPO|NEON_BRANCH|EXTENSIONS|FORCE|NEON_)'; then false; fi
   if jf_code | grep -E 'sh +"'; then false; fi
   if jf_code | grep -E 'sh +"""'; then false; fi
 }
@@ -64,6 +64,7 @@ stage_timeouts() {
 @test "parameter defaults" {
   jf_code | grep -Eq "name: 'AGENT_LABEL', defaultValue: 'docker'"
   jf_code | grep -Eq "name: 'NEON_BRANCH', defaultValue: 'main'"
+  jf_code | grep -Eq "name: 'EXTENSIONS', defaultValue: 'all'"
   jf_code | grep -Eq "name: 'FORCE', defaultValue: false"
   jf_code | grep -Fq 'agent { label params.AGENT_LABEL }'
 }
@@ -79,7 +80,7 @@ stage_timeouts() {
   jf_code | grep -Fq 'timestamps()'
   jf_code | grep -Fq 'disableConcurrentBuilds()'
   jf_code | grep -Fq "junit allowEmptyResults: true, testResults: 'build/test-results/*.xml'"
-  for a in 'build/source_tarball/**' 'build/source_deb/**' 'build/deb/**' 'build/images/**' 'build/logs/**' 'build/build-manifest.json'; do
+  for a in 'build/source_tarball/**' 'build/source_deb/**' 'build/deb/**' 'build/images/**' 'build/extensions/**' 'build/logs/**' 'build/build-manifest.json'; do
     jf_code | grep -Fq "$a"
   done
   jf_code | grep -Fq 'allowEmptyArchive: true'

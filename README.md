@@ -8,8 +8,11 @@ What you get:
 - `neon-postgresql-{14,15,16,17}`, `-dev`, `-neon` (Neon's Postgres extensions) and `-walredo`
   packages, installed under `/opt/neon/vNN`.
 - `neon-storage`, `neon-compute-tools` and `neon-local-tools`, installed under `/opt/neon/bin`.
+- Third-party extension packages `neon-postgresql-NN-<ext>` (23 pgxs extensions, 89 debs across
+  majors 14-17), built from the manifest `common/extensions.yaml`.
 - A storage image (`<prefix>/neon`) and one compute image per major (`<prefix>/compute-node-vNN`).
-- JUnit results for the three test levels and a `build-manifest.json`.
+- JUnit results for the three test levels and a `build-manifest.json` (with the `extensions` built
+  and the `known_gaps`).
 
 Every build step runs in Docker from a locally built builder image, so a laptop and Jenkins build
 the same way.
@@ -25,9 +28,12 @@ containers.
   binary build itself (`--build_deb`) runs with `--network=none` against vendored sources. The
   test levels also need the network (level 1 install cases run `apt-get update`; level 3 pulls
   images).
-- Disk: a full build used about 13 GB under the build dir (11 GB of it `src/`), plus Docker images;
-  deps images are about 2 GB each.
-- A cold full run (all four majors, nothing cached) took about 80 minutes on the dev host.
+- Disk: a full build with all 23 extensions used about 34 GB under the build dir (`src/` is the
+  bulk), plus Docker images; deps images are about 2 GB each.
+- A cold full run of the core stages (all four majors, nothing cached) took about 80 minutes on the
+  dev host. A run that rebuilt postgres and neon with the extension stamps current and ran all three
+  test levels took about 84 minutes (postgres 7, neon 12, extensions 22, images 3, level 1 35,
+  level 2 under 1, level 3 4); an unchanged re-run takes seconds.
 
 ## Quickstart
 
@@ -49,6 +55,7 @@ command is cheap: every stage whose inputs are unchanged logs `up to date, skipp
 | `--repo=URL` | Neon git repository (default `NEON_REPO`). |
 | `--branch=REF` | Neon branch, tag or sha (default `NEON_BRANCH`). |
 | `--pg_majors=A,B,..` | Postgres majors, default `14,15,16,17`. |
+| `--extensions=SEL` | `all` (default), `none` or `a,b,..` (names from `common/extensions.yaml`, closed over `depends:`). |
 | `--stages=a,b,..` | Stages to run, always executed in canonical order. Default: all. |
 | `--force` | Ignore stamps and re-run every selected stage. |
 | `--dry_run` | Print `would run: <stage> (<reason>)` for each stage; execute nothing. |
@@ -65,6 +72,17 @@ Environment overrides (defaults in `common/versions.sh`): `NEON_REPO`, `NEON_BRA
 `DEBIAN_SLIM_IMAGE` and the `L3_*` image pins. Packaging-only changes keep the same deb version;
 bump `DEB_RELEASE_PG` / `DEB_RELEASE_NEON` to publish a new revision of the same source version.
 
+### The `--extensions` flag
+
+- **Subset prunes the rest:** a subset `--extensions=a,b` makes the build exactly that subset (plus
+  what it `depends:` on). The `extensions` stage prunes the debs of every other extension from
+  `build/deb` and `build/repo`; `--extensions=all` brings them back. Narrowing `--pg_majors` prunes
+  the same way (the debs of the dropped majors go).
+- **EXTENSIONS must match:** the selection is part of the `extensions` stage hash, and the later
+  stages consume its output. Pass the same `--extensions` on every call that shares a build dir, and
+  in Jenkins the `EXTENSIONS` parameter is passed to every stage call for that reason.
+- `none` builds no extension packages; the images then ship Postgres and the Neon extensions only.
+
 ## Stages
 
 Run in this order; each is stamped in `$BUILDDIR/.stamps` with a hash of its inputs (repo, branch,
@@ -77,14 +95,20 @@ outputs its previous stamp recorded and the new run did not produce (see Known l
 | `builder-image` | Builds `neon-builder:trixie-<hash>` (Debian 13, pinned Rust, debhelper, lintian, ...). |
 | `postgres` | Per major: source tarball and source deb, then binary debs `neon-postgresql-NN` and `-dev`. |
 | `neon` | Source package and binary debs: `neon-storage`, `neon-compute-tools`, `neon-local-tools`, and `-neon` / `-walredo` per major. |
+| `extensions` | Per major, builds the selected third-party extension packages (see Extensions). Writes `extensions/` under the build dir. |
 | `images` | Builds the storage and compute images from the debs and saves them as `.tar.zst`. |
 | `test-l1` | Level 1: lintian and install/remove/content checks for every deb. `test-results/level1.xml`. |
 | `test-l2` | Level 2: a running `neon_local` stack from the debs. `test-results/level2.xml`. |
 | `test-l3` | Level 3: the built images run by upstream's docker-compose against minio. `test-results/level3.xml`. |
 
-The `postgres` and `neon` stages each use three containers: a networked one that fetches sources and
+The `postgres`, `neon` and `extensions` stages each use three containers: a networked one that fetches sources and
 builds the source package; a kept one that installs the Build-Depends and is committed as a deps
 image `neon-deps:...`; and a `--network=none` one that runs the binary build from that image.
+
+The `extensions` stage needs the `neon-postgresql-NN-dev` debs of the majors it builds. It batches
+per major: for each major, the extensions whose per-(extension, major) sub-stamp
+(`.stamps/ext/<name>-NN`) is not current go through the three containers as one batch
+(`extensions/run-batch.sh`), so an unchanged extension is skipped and an edited one rebuilds alone.
 
 Postgres is configured without Debian hardening flags: the rules file runs `configure` under
 `env -u CFLAGS -u CPPFLAGS -u CXXFLAGS -u LDFLAGS` and sets exactly
@@ -96,20 +120,88 @@ Under `$BUILDDIR` (everything is owned by the invoking host user):
 
 ```
 source_tarball/   source tarballs
-source_deb/       .dsc and source packages
-deb/              binary .deb files (including -dbgsym)
+source_deb/       .dsc and source packages (Postgres, Neon and one per extension and major)
+deb/              binary .deb files (including -dbgsym), extensions as neon-postgresql-NN-<pkg>
 repo/             flat apt repo (Packages, Packages.gz) used by later stages and the images
 images/           <name>_<version>.tar.zst and .tag for the storage and compute images
-logs/             one log per stage (<stage>.log), plus logs/level2 and logs/level3 on failure
+logs/             one log per stage (<stage>.log), logs/ext/<name>-NN-<phase>.log per extension,
+                  plus logs/level2 and logs/level3 on failure
+extensions/       plan.tsv, entry-hashes.tsv, results-NN-<phase>.tsv, built-NN.list,
+                  known_gaps.tsv, level1.list and <name>-NN.properties (per-extension metadata)
 test-results/     level1.xml level2.xml level3.xml (JUnit)
 src/              neon checkout and build trees
 .stamps/          stage stamps
-build-manifest.json   neon repo/ref/sha, postgres submodule shas, packages, images, builder image
+build-manifest.json   neon repo/ref/sha, postgres submodule shas, packages, extensions, known_gaps, images,
+                      builder image
 build-all.properties  NEON_REPO, NEON_REF, BUILDER_IMAGE
 neon-postgresql-NN.properties, neon.properties   per-product metadata
 ```
 
 Image tags are `$IMAGE_PREFIX/neon:<version>` and `$IMAGE_PREFIX/compute-node-vNN:<version>`.
+
+## Extensions
+
+`common/extensions.yaml` lists the third-party Postgres extensions; each becomes one package per
+supported major, `neon-postgresql-NN-<pkg>`, installed under `/opt/neon/vNN`. All of them are `pgxs`
+builds from a pinned, sha256-checked source tarball, rendered into a Debian source package from the
+template in `extensions/templates/pgxs`. The authoritative schema and checks are in
+`extensions/lib/manifest.sh` (`ext_validate`); the field list is also at the top of the manifest.
+
+Manifest fields, per entry:
+
+- `version`, `source {url, sha256}`, `type: pgxs`, `pg_majors`, `control` (or `null` with
+  `test.skip_create`), `package`, `must_have`, `trusted`, `release`, `make_args`, `build_depends`,
+  `runtime_depends`, `depends`, `patches`, `test`, `extra_sources`.
+- `license:` and `copyright:` are required: the license needs a DEP-5 text in
+  `extensions/templates/licenses/`, and `copyright:` is the list of upstream holder lines, verbatim,
+  rendered into `debian/copyright`.
+- `arch: all|any` is optional and defaults to `any`; `all` is for pure SQL extensions (no shared
+  object, so no dbgsym package).
+- `per_major: {NN: {...}}` may override `version`, `source`, `patches` and `copyright` for one major.
+
+### Failure rules
+
+- A `must_have: true` extension that fails on any major fails the stage.
+- A dependent of a failed dependency becomes a `depends` gap (it is not built for that major).
+- Any other failure is a **known gap**: it is recorded in `extensions/known_gaps.tsv` and in
+  `build-manifest.json` (`known_gaps`), and the stage succeeds.
+- Docker-level failures (rc 125/126/127, or no result recorded for the batch) fail the stage: they say
+  nothing about the extensions, so they are never turned into gaps.
+- **Gaps are retried:** known gaps are retried on every run (the stage stays stale while any exists);
+  everything else is skipped by its sub-stamp.
+
+### Adding an extension
+
+1. Add an entry to `common/extensions.yaml`: pin the source with its sha256, set `license` and
+   `copyright` from the upstream files at that version, the `pg_majors`, `control`, and dependencies.
+2. Build just that extension:
+   `./build-all.sh --builddir=$PWD/build --stages=postgres,extensions --extensions=<name>`
+   (the manifest is validated first; an invalid entry fails before any build).
+3. If it needs preloading or cannot `CREATE EXTENSION` standalone, set `test.preload` or
+   `test.skip_create`. Level 1 and level 3 pick the entry up from `extensions/level1.list`.
+4. Run `make lint test`, then the integration tests.
+
+### Overrides and trixie patches
+
+Local fixes live in `extensions/overrides/<name>/patches/` (and `debian/` files in
+`extensions/overrides/<name>/debian/`), referenced from the entry's `patches:`. Each patch carries a
+header comment saying what it fixes and when to drop it. Two exist today: pgaudit for v17 (neon's
+patch re-diffed without fuzz, which dpkg-source does not accept) and the pg_partman python3 shebang
+(trixie has no `python` command). Patches under `compute/patches/` come from the neon checkout.
+
+### Running `extension_builder.sh` by hand
+
+```
+source common/versions.sh; source common/common-functions.sh
+B=$PWD/build; IMG=$(builder_image_tag)
+# pgvector for Postgres 17; the -dev deb must already be in $B/repo
+common/run-in-docker.sh "$IMG" "$B" -- /packaging/extensions/extension_builder.sh \
+  --builddir=/build --name=pgvector --pg_major=17 \
+  --install_deps=1 --get_sources=1 --build_src_deb=1
+```
+
+Flags are those of the other builders plus `--name=EXT` (and `--pg_major`). `EXT_MANIFEST` and
+`EXT_OVERRIDES_DIR` override the manifest and overrides directory (the unit tests do).
 
 ## Running one builder by hand (Percona style)
 
@@ -145,9 +237,13 @@ stamps and resume behavior as a local run.
 
 - Agent: a label (parameter `AGENT_LABEL`, default `docker`) with `bash`, `git`, and Docker including
   buildx. The Jenkins user must be able to use the Docker socket.
-- Parameters: `AGENT_LABEL`, `NEON_REPO`, `NEON_BRANCH`, `FORCE`. There is no majors parameter: the
-  stages run as separate `--stages=X` calls and `neon` always needs every major, so Jenkins builds
-  all of them (`--pg_majors` stays available for local runs).
+- Stages and timeouts (minutes): `builder-image` 60, `postgres` 120, `neon` 240, `extensions` 240,
+  `images` 60, `test-l1` 60, `test-l2` 60, `test-l3` 60.
+- Parameters: `AGENT_LABEL`, `NEON_REPO`, `NEON_BRANCH`, `EXTENSIONS` (default `all`), `FORCE`. There is
+  no majors parameter: the stages run as separate `--stages=X` calls and `neon` always needs every
+  major, so Jenkins builds all of them (`--pg_majors` stays available for local runs).
+  `EXTENSIONS` is passed as `--extensions="$EXTENSIONS"` to every call, because it is part of the
+  stage hashes: it must be the same on every call.
 - `NEON_BRANCH` is resolved to a commit sha (`git ls-remote`) before any stage runs, and the sha is
   part of every stage hash, so a branch that moved since the last build rebuilds instead of
   silently skipping.
@@ -156,7 +252,7 @@ stamps and resume behavior as a local run.
   project's containers, and chowns `build/` back to the Jenkins user.
 - `disableConcurrentBuilds()` is set because `test-l3` binds fixed host ports (see below).
 - After each build it publishes `build/test-results/*.xml` through the `junit` step and archives
-  `source_tarball`, `source_deb`, `deb`, `images`, `logs` and `build-manifest.json`.
+  `source_tarball`, `source_deb`, `deb`, `images`, `extensions`, `logs` and `build-manifest.json`.
 - Keep the workspace between builds (do not wipe it) to benefit from stamps and the deps images.
 
 ## Tests
@@ -167,23 +263,32 @@ stamps and resume behavior as a local run.
   a file. They use prebuilt build dirs under `build/`: `build/it-neon` for the level 1/2/3 and
   images tests, with the overrides `LEVEL1_IT_BUILDDIR`, `LEVEL2_IT_BUILDDIR`, `LEVEL3_IT_BUILDDIR`
   and `IMAGES_IT_BUILDDIR`; `postgres.bats` and `neon.bats` use fixed `build/it-postgres` and
-  `build/it-neon`. `make` does **not** forward the override variables into the tools container, so
-  to use them run `bats` yourself with the same `docker run` that the `IN_TOOLS` definition in the
-  Makefile builds, adding `-e LEVEL1_IT_BUILDDIR=...`.
+  `build/it-neon`, and `extensions.bats` uses `build/it-ext`. **Integration build dirs:**
+  `make test-integration` forwards the four `*_IT_BUILDDIR` variables into the tools container, e.g.
+  `make test-integration TESTS=tests/integration/level1.bats LEVEL1_IT_BUILDDIR=$PWD/build`.
+- The unit tests cover the manifest, the stage and the builder; level 1 and level 3 cover the
+  extension packages (level 3 creates every extension, see Known limitations).
 
 ## Known limitations
 
-- No third-party extensions yet (pgvector, postgis, pg_cron, timescaledb, ...); they come in plan 2.
-  The compute image contains Postgres and the Neon extensions only.
+- Only batch (a), the 23 pgxs extensions, exists. Batches b-e (for example postgis, timescaledb,
+  pgrx and C++/cmake extensions) are not packaged yet.
+- Some manifest entries need build-deps that the `-dev` package does not pull in (`libssl-dev`,
+  `libicu-dev`, the `pg_config --libs` set), so they list them in `build_depends`. Follow-up: make
+  `neon-postgresql-NN-dev` depend on them.
+- No regression suites of the extensions run (`make installcheck` and the like); level 1 checks the
+  packages and level 3 creates the extensions.
+- Extension builds are serial (one extension after another, one major after another).
 - Compute exists only as an image; the debs ship no compute units or users. Storage systemd units
   are installed disabled and not started.
 - Debian 13, amd64 only. GitHub Actions wrapper and upstream sync tooling come later.
 - `test-l3` binds fixed host ports `9000 9001 9898 7676 7677 7678 50051 55433 3080`, so two level-3
   runs cannot share one host, and the stage fails if any of them is busy. The Jenkinsfile uses
   `disableConcurrentBuilds()`, which only covers that job; other jobs on the same agent can collide.
-- Level 3 uses digest-pinned `bitnamilegacy` minio images (an archived project) and strips the
-  third-party preloads (`pg_cron`, `timescaledb`, `pgx_ulid`) from upstream's compute spec until
-  plan 2 packages them.
+- Level 3 uses digest-pinned `bitnamilegacy` minio images (an archived project) and strips only
+  the preloads of what is not built: `timescaledb` and `pgx_ulid` from upstream's compute spec.
+  `pg_cron` stays preloaded when it is built. Level 3 creates every extension except `pgaudit` and
+  `pgauditlogtofile`, because the compose setup leaves audit disabled.
 - `pageserver --version` reports failpoints because upstream's default cargo features enable them.
 - The Jenkinsfile has only been checked by text parsing and a Groovy syntax parse. Run the declarative
   linter once on a real Jenkins before relying on it.
