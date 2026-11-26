@@ -63,10 +63,10 @@ discover_majors() {
   PKGS="$(deb_packages | paste -sd' ')"
 }
 
-# expected_lintian -> one case name per deb in the repo
-expected_lintian() {
+# expected_per_deb PREFIX -> one case name PREFIX:<deb> per deb in the repo
+expected_per_deb() {
   local f
-  for f in "$REPO_DIR"/*.deb; do echo "lintian:$(basename "$f")"; done
+  for f in "$REPO_DIR"/*.deb; do echo "$1:$(basename "$f")"; done
 }
 
 # expected_all -> the case names the combined container must report
@@ -109,7 +109,10 @@ main() {
     die "builder image $builder missing; run the builder-image stage" 1
 
   log_info "level1: lintian"
-  run_group lintian "$(expected_lintian)" docker_level1 "$builder" lintian
+  run_group lintian "$(expected_per_deb lintian)" docker_level1 "$builder" lintian
+  # lintian's custom-library-search-path override hides RUNPATHs: check every ELF directly
+  log_info "level1: runpath"
+  run_group runpath "$(expected_per_deb runpath)" docker_level1 "$builder" runpath
   while IFS= read -r pkg; do
     log_info "level1: install $pkg"
     run_group "install-$pkg" "install:$pkg" docker_level1 "$DEBIAN_IMAGE" install "$pkg"

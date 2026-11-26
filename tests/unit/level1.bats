@@ -218,3 +218,115 @@ load_container() {
   [[ "$output" == *"create-extension:v17:vector"$'\t'pass* ]]
   [ "$(cat "$T/seen")" = "$(printf 'PG_VERSION\nPG_VERSION\n')" ]
 }
+
+# --- runpath (RUNPATH/RPATH of the shipped ELF files) ------------------
+
+# fake_elf PATH [DYNAMIC-LINE...] -> an ELF-magic file at $T/root/PATH (PATH under /opt); the
+# stub readelf prints the given dynamic-section lines for it, keyed by the path from /opt/ on
+fake_elf() {
+  local p="$1"
+  shift
+  mkdir -p "$(dirname "$T/root$p")" "$T/dyn$(dirname "$p")"
+  printf '\177ELF\002\001\001' >"$T/root$p"
+  printf '%s\n' "$@" >"$T/dyn$p"
+}
+
+stub_readelf() {
+  mkdir -p "$T/bin" "$T/root"
+  cat >"$T/bin/readelf" <<STUB
+#!/bin/sh
+for f; do :; done
+rel="/opt/\${f#*/opt/}"
+[ ! -f "$T/dyn\$rel" ] || cat "$T/dyn\$rel"
+STUB
+  chmod +x "$T/bin/readelf"
+}
+
+rp() { printf ' 0x000000000000001d (%s)            Library %s: [%s]' "$1" "${2,,}" "$2"; }
+
+@test "runpath: /opt/neon/vNN/lib on a file installed under /opt/neon/vNN passes; non-ELF files are ignored" {
+  stub_readelf
+  fake_elf /opt/neon/v17/lib/postgresql/vector.so "$(rp RUNPATH /opt/neon/v17/lib)"
+  fake_elf /opt/neon/v17/bin/pg_repack "$(rp RUNPATH /opt/neon/v17/lib)"
+  fake_elf /opt/neon/v17/lib/postgresql/plain.so
+  mkdir -p "$T/root/usr/share/doc/x"
+  printf 'RUNPATH [/build]\n' >"$T/root/usr/share/doc/x/README"
+  load_container
+  PATH="$T/bin:$PATH" run runpath_violations "$T/root"
+  [ "$status" -eq 0 ]
+  [ -z "$output" ]
+}
+
+@test "runpath: the old rdkit.so's build-tree entry fails naming the file and only that entry" {
+  stub_readelf
+  fake_elf /opt/neon/v14/lib/postgresql/rdkit.so \
+    "$(rp RUNPATH /opt/neon/v14/lib:/build/src/deb-neon-postgresql-14-rdkit/x/Code/PgSQL/rdkit/lib)"
+  load_container
+  PATH="$T/bin:$PATH" run runpath_violations "$T/root"
+  [ "$output" = "/opt/neon/v14/lib/postgresql/rdkit.so: RUNPATH entry '/build/src/deb-neon-postgresql-14-rdkit/x/Code/PgSQL/rdkit/lib'" ]
+}
+
+@test "runpath: another major's lib, an empty entry, an RPATH and any entry outside /opt/neon/vNN fail" {
+  stub_readelf
+  fake_elf /opt/neon/v17/lib/postgresql/a.so "$(rp RUNPATH /opt/neon/v16/lib)"
+  fake_elf /opt/neon/v17/lib/postgresql/b.so "$(rp RUNPATH /opt/neon/v17/lib:)"
+  fake_elf /opt/neon/v17/lib/postgresql/c.so "$(rp RPATH /opt/neon/v17/lib:\$ORIGIN)"
+  fake_elf /opt/neon/bin/tool "$(rp RUNPATH /opt/neon/v17/lib)"
+  fake_elf /opt/neon/v17/lib/postgresql/d.so "$(rp RUNPATH /opt/neon/v17/lib/../../../tmp)"
+  load_container
+  PATH="$T/bin:$PATH" run runpath_violations "$T/root"
+  [ "$output" = "$(printf '%s\n' \
+    "/opt/neon/bin/tool: RUNPATH entry '/opt/neon/v17/lib'" \
+    "/opt/neon/v17/lib/postgresql/a.so: RUNPATH entry '/opt/neon/v16/lib'" \
+    "/opt/neon/v17/lib/postgresql/b.so: RUNPATH entry ''" \
+    "/opt/neon/v17/lib/postgresql/c.so: RPATH entry '\$ORIGIN'" \
+    "/opt/neon/v17/lib/postgresql/d.so: RUNPATH entry '/opt/neon/v17/lib/../../../tmp'")" ]
+}
+
+@test "runpath: a readelf failure on an ELF file is a violation, not a pass" {
+  mkdir -p "$T/bin"
+  printf '#!/bin/sh\necho "readelf: Error: bad" >&2\nexit 1\n' >"$T/bin/readelf"
+  chmod +x "$T/bin/readelf"
+  fake_elf /opt/neon/v17/lib/postgresql/x.so
+  load_container
+  PATH="$T/bin:$PATH" run runpath_violations "$T/root"
+  [[ "$output" == "/opt/neon/v17/lib/postgresql/x.so: readelf failed: readelf: Error: bad" ]]
+}
+
+# stub_dpkg_deb -> dpkg-deb -x DEB DIR copies $T/trees/<deb basename>/. into DIR (fails if absent)
+stub_dpkg_deb() {
+  cat >"$T/bin/dpkg-deb" <<STUB
+#!/bin/sh
+[ "\$1" = -x ] || exit 2
+src="$T/trees/\$(basename "\$2")"
+[ -d "\$src" ] || { echo "dpkg-deb: error: not a debian format archive" >&2; exit 2; }
+cp -a "\$src/." "\$3/"
+STUB
+  chmod +x "$T/bin/dpkg-deb"
+}
+
+@test "runpath mode: one runpath:<deb> case per deb, failing on a bad entry or an unreadable deb" {
+  stub_readelf
+  stub_dpkg_deb
+  rm -f "$T/repo/"*.deb
+  : >"$T/repo/good_1_amd64.deb"
+  : >"$T/repo/old-rdkit_1_amd64.deb"
+  : >"$T/repo/broken_1_amd64.deb"
+  fake_elf /opt/neon/v17/lib/postgresql/ok.so "$(rp RUNPATH /opt/neon/v17/lib)"
+  mkdir -p "$T/trees"
+  mv "$T/root" "$T/trees/good_1_amd64.deb"
+  fake_elf /opt/neon/v17/lib/postgresql/rdkit.so "$(rp RUNPATH /build/src/x/lib)"
+  mv "$T/root" "$T/trees/old-rdkit_1_amd64.deb"
+  PATH="$T/bin:$PATH" LEVEL1_REPO="$T/repo" run "$ROOT/tests/lib/level1-container.sh" runpath
+  [[ "$output" == *"runpath:good_1_amd64.deb"$'\t'pass$'\t'* ]]
+  [[ "$output" == *"runpath:old-rdkit_1_amd64.deb"$'\t'fail$'\t'*"/opt/neon/v17/lib/postgresql/rdkit.so: RUNPATH entry '/build/src/x/lib'"* ]]
+  [[ "$output" == *"runpath:broken_1_amd64.deb"$'\t'fail$'\t'*"not a debian format archive"* ]]
+}
+
+@test "the host expects one runpath:<deb> case per deb, dbgsym debs included" {
+  load_host
+  REPO_DIR="$T/repo"
+  : >"$T/repo/b-dbgsym_1_amd64.deb"
+  [ "$(expected_per_deb runpath | paste -sd' ')" = "runpath:a_1_amd64.deb runpath:b-dbgsym_1_amd64.deb" ]
+  [ "$(expected_per_deb lintian | paste -sd' ')" = "lintian:a_1_amd64.deb lintian:b-dbgsym_1_amd64.deb" ]
+}

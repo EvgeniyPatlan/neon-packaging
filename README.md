@@ -103,7 +103,7 @@ outputs its previous stamp recorded and the new run did not produce (see Known l
 | `neon` | Source package and binary debs: `neon-storage`, `neon-compute-tools`, `neon-local-tools`, and `-neon` / `-walredo` per major. |
 | `extensions` | Per major, builds the selected third-party extension packages (see Extensions). Writes `extensions/` under the build dir. |
 | `images` | Builds the storage and compute images from the debs and saves them as `.tar.zst`. |
-| `test-l1` | Level 1: lintian and install/remove/content checks for every deb. `test-results/level1.xml`. |
+| `test-l1` | Level 1: lintian, RUNPATH/RPATH (every ELF: only `/opt/neon/vNN/lib` of its own major) and install/remove/content checks for every deb. `test-results/level1.xml`. |
 | `test-l2` | Level 2: a running `neon_local` stack from the debs. `test-results/level2.xml`. |
 | `test-l3` | Level 3: the built images run by upstream's docker-compose against minio. `test-results/level3.xml`. |
 
@@ -171,10 +171,15 @@ Manifest fields, per entry:
 - Required: `version`, `source {url, sha256}`, `type` (`pgxs | cmake | autotools`), `pg_majors`,
   `license`, `copyright`, and `control`.
 - `control` is one control name, a list of them (one package that ships several extensions, e.g.
-  postgis's seven), or `null` with `test.skip_create`. A listed control missing after install
-  fails the trusted step and level 1, naming it. `trusted: true` applies to all of them.
+  postgis's seven), or `null` with `test.skip_create`. `trusted: true` applies to all of them. A
+  listed control missing after install fails level 1 (its `create-extension` case), naming it;
+  for a `trusted: true` entry the build's trusted step already fails on it.
 - `license:` needs a DEP-5 text in `extensions/templates/licenses/`. `copyright:` is the list of
   upstream holder lines, verbatim, rendered into `debian/copyright`.
+- `copyright_extra: [{files, copyright, license}]`: one more `debian/copyright` stanza per bundled
+  third-party component (code linked in statically, vendored sources), placed between `Files: *`
+  and `Files: debian/*`; each license text is added once (rdkit: InChI, Avalon, coordgenlibs,
+  maeparser, pubchem-align3d on 17, Catch2).
 - Optional: `package`, `must_have`, `trusted`, `release`, `make_args` (pgxs), `build_depends`,
   `runtime_depends`, `depends`, `patches`, `test`, `extra_sources`, `arch` (`any` by default; `all`
   is for pure SQL extensions, with no shared object and no dbgsym package).
@@ -187,15 +192,17 @@ Manifest fields, per entry:
 - `build_jobs` (1-64): caps the parallelism (`dpkg-buildpackage -jN` and `cmake --build
   --parallel N`) instead of using every CPU (rdkit: 4).
 - `extra_sources: [{url, sha256, dest, extract?}]`: extra files fetched into the source package,
-  `dest` relative to the source root. With `extract: true` the `.tar.gz` is member-checked
+  `dest` relative to the source root; a `dest` that would leave the unpacked tree (through a
+  symlink the upstream tarball put there) is refused. With `extract: true` the `.tar.gz` is member-checked
   (absolute paths, `..` and links that point out of `dest` are refused), unpacked into a temp dir
   with its top level stripped, its links checked again on disk, and moved to `dest`, which must
   be absent or empty. The deb phase runs with `--network=none`, so everything a cmake or configure
   step would download must be an extra source.
 - `per_major: {NN: {...}}` may override `version`, `source`, `patches`, `copyright`,
-  `extra_sources`, `cmake_args` and `configure_args` for one major. It is a shallow merge: a key
-  given under `per_major` replaces the top-level value entirely (a per-major `cmake_args` must
-  repeat every flag it still needs).
+  `copyright_extra`, `extra_sources`, `cmake_args` and `configure_args` for one major. It is
+  merged over the entry with jq's recursive merge (`*`): maps merge key by key (a per-major
+  `source` giving only `url` keeps the base `sha256`), while lists and strings replace the base
+  value entirely (a per-major `cmake_args` must repeat every flag it still needs).
 
 ### cmake and autotools entries (batches b and c)
 

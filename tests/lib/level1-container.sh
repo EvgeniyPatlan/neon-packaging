@@ -3,6 +3,8 @@
 # go to stdout in the @@CASE@@ protocol (tests/lib/case-emit.sh); everything
 # else is plain log output.
 #   lintian                 lintian (builder image) over /repo/*.deb
+#   runpath                 RUNPATH/RPATH of every ELF file in /repo/*.deb (builder image:
+#                           dpkg-deb and readelf)
 #   install PKG             apt-get install PKG alone (fresh debian image)
 #   all                     install everything, then version / ldd / extensions
 # Mounts: /repo (apt repo, ro), /tests (this directory's parent, ro),
@@ -63,6 +65,51 @@ run_lintian() {
   done
 }
 
+# --- runpath ----------------------------------------------------------
+
+# is_elf FILE -> 0 when FILE starts with the ELF magic (od: no NUL bytes reach the shell)
+is_elf() { [[ "$(od -An -c -N4 -- "$1" 2>/dev/null | tr -d ' ')" == '177ELF' ]]; }
+
+# runpath_violations ROOT -> "PATH: RUNPATH|RPATH entry 'E'" for every search-path entry of an
+# ELF file under ROOT (an unpacked deb) other than /opt/neon/vNN/lib of the major the file is
+# installed under (/opt/neon/vNN/...); a file anywhere else may carry none, and an empty entry
+# (the current directory) is always one. A readelf failure is reported too. The packages'
+# custom-library-search-path lintian override would hide a stray entry, so it is caught here.
+runpath_violations() {
+  local root="$1" f rel want out tag paths rest e
+  while IFS= read -r -d '' f; do
+    is_elf "$f" || continue
+    rel="${f#"$root"}" want=""
+    if [[ "$rel" =~ ^/opt/neon/v([0-9]+)/ ]]; then want="/opt/neon/v${BASH_REMATCH[1]}/lib"; fi
+    if ! out="$(readelf -dW "$f" 2>&1)"; then
+      printf '%s: readelf failed: %s\n' "$rel" "$out"
+      continue
+    fi
+    while IFS=$'\t' read -r tag paths; do
+      rest="$paths:"
+      while [[ -n "$rest" ]]; do
+        e="${rest%%:*}" rest="${rest#*:}"
+        [[ -n "$want" && "$e" == "$want" ]] || printf "%s: %s entry '%s'\n" "$rel" "$tag" "$e"
+      done
+    done < <(sed -nE 's/^.*\((RUNPATH|RPATH)\)[^[]*\[(.*)\]$/\1\t\2/p' <<<"$out")
+  done < <(find "$root" -type f -print0 | LC_ALL=C sort -z)
+}
+
+run_runpath() {
+  local deb tmp out bad
+  for deb in "$REPO_MOUNT"/*.deb; do
+    tmp="$(mktemp -d)"
+    if ! out="$(dpkg-deb -x "$deb" "$tmp" 2>&1)"; then
+      emit "runpath:$(basename "$deb")" fail "dpkg-deb -x failed: $out"
+    elif bad="$(runpath_violations "$tmp")" && [[ -z "$bad" ]]; then
+      emit "runpath:$(basename "$deb")" pass
+    else
+      emit "runpath:$(basename "$deb")" fail "search path outside /opt/neon/vNN/lib:"$'\n'"$bad"
+    fi
+    rm -rf "$tmp"
+  done
+}
+
 # --- install ----------------------------------------------------------
 
 install_pkgs() {
@@ -87,8 +134,6 @@ check_version() {
     emit "version:v$nn" fail "expected $want in: $out"
   fi
 }
-
-is_elf() { [[ "$(dd if="$1" bs=1 skip=1 count=3 2>/dev/null)" == ELF ]]; }
 
 # missing_libs DIR -> "file: lib => not found" lines for every ELF under DIR
 missing_libs() {
@@ -171,8 +216,9 @@ run_all() {
 if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then
   case "${1:-}" in
     lintian) run_lintian ;;
+    runpath) run_runpath ;;
     install) run_install "$2" ;;
     all) run_all ;;
-    *) echo "usage: level1-container.sh lintian|install PKG|all" >&2; exit 2 ;;
+    *) echo "usage: level1-container.sh lintian|runpath|install PKG|all" >&2; exit 2 ;;
   esac
 fi
