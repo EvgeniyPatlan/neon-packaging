@@ -1,8 +1,10 @@
 #!/usr/bin/env bash
 # Verification level 1: static and install-time checks of the built debs.
-# Usage: level1-packages.sh BUILDDIR
-# Reads BUILDDIR/repo (flat apt repo) and BUILDDIR/neon-postgresql-NN.properties,
-# writes BUILDDIR/test-results/level1.xml, exits 1 if any case failed.
+# Usage: level1-packages.sh BUILDDIR [EXT_LIST]
+# Reads BUILDDIR/repo (flat apt repo), BUILDDIR/neon-postgresql-NN.properties,
+# tests/level1.d/*.list and EXT_LIST (default BUILDDIR/extensions/level1.list,
+# the extensions stage's list; skipped when absent), writes
+# BUILDDIR/test-results/level1.xml, exits 1 if any case failed.
 # Needs only bash and docker; every check runs in a throwaway container.
 set -euo pipefail
 
@@ -19,16 +21,20 @@ source "$ROOT/tests/lib/level1-lists.sh"
 source "$ROOT/tests/lib/run-group.sh"
 
 LOG_DIR=""
+L1_LIST_DIR="$ROOT/tests/level1.d"
+L1_EXT_LIST=""
 
 # docker_level1 IMAGE ARG... -> runs tests/lib/level1-container.sh ARG... in a
-# throwaway container (no name, --rm) with the standard read-only mounts;
-# DOCKER_EXTRA holds additional docker options (e.g. -e KEY=VAL).
+# throwaway container (no name, --rm) with the standard read-only mounts
+# (L1_EXT_LIST only when it exists: docker would create a missing source as
+# a directory); DOCKER_EXTRA holds additional docker options (e.g. -e KEY=VAL).
 DOCKER_EXTRA=()
 docker_level1() {
-  local image="$1"
+  local image="$1" ext=()
   shift
+  [[ ! -f "$L1_EXT_LIST" ]] || ext=(-v "$L1_EXT_LIST:/level1-ext.list:ro")
   docker run --label "$(build_label)" --rm -v "$REPO_DIR:/repo:ro" -v "$ROOT/tests:/tests:ro" \
-    -v "$ROOT/tests/level1.d:/level1.d:ro" "${DOCKER_EXTRA[@]}" \
+    -v "$L1_LIST_DIR:/level1.d:ro" "${ext[@]}" "${DOCKER_EXTRA[@]}" \
     --entrypoint /tests/lib/level1-container.sh "$image" "$@"
 }
 
@@ -41,18 +47,20 @@ deb_packages() {
   done | sort -u
 }
 
-# Sets MAJORS (space separated) and PKGS (everything the properties files
-# describe) so a stray bad deb in the repo cannot break the combined install.
+# Sets MAJORS (space separated, from the properties files) and PKGS (every
+# non-dbgsym package in the repo). build-all.sh prunes stale outputs and
+# mirrors deb/ to repo/, so the repo holds one version per package, and
+# installing them all together also proves they have no file conflicts.
 discover_majors() {
   local f nn
-  MAJORS="" PKGS="neon-storage neon-compute-tools neon-local-tools"
+  MAJORS=""
   for f in "$BUILDDIR"/neon-postgresql-*.properties; do
     [[ -e "$f" ]] || continue
     nn="$(prop_get "$f" PG_MAJOR)"
     MAJORS+="${MAJORS:+ }$nn"
-    PKGS+=" neon-postgresql-$nn neon-postgresql-$nn-dev neon-postgresql-$nn-neon neon-postgresql-$nn-walredo"
   done
   [[ -n "$MAJORS" ]] || die "no neon-postgresql-NN.properties in $BUILDDIR" 1
+  PKGS="$(deb_packages | paste -sd' ')"
 }
 
 # expected_lintian -> one case name per deb in the repo
@@ -68,7 +76,7 @@ expected_all() {
   for nn in $MAJORS; do
     echo "version:v$nn"
     echo "ldd:v$nn"
-    while read -r name _; do echo "create-extension:v$nn:$name"; done < <(list_entries "$ROOT/tests/level1.d")
+    while read -r name _; do echo "create-extension:v$nn:$name"; done < <(entries_for "$nn" "$L1_LIST_DIR" "$L1_EXT_LIST")
   done
   echo ldd:bin
 }
@@ -86,9 +94,11 @@ main() {
   BUILDDIR="${1:-}"
   [[ "$BUILDDIR" == /* ]] || die "usage: level1-packages.sh ABSOLUTE_BUILDDIR" 2
   REPO_DIR="$BUILDDIR/repo"
+  L1_EXT_LIST="${2:-$BUILDDIR/extensions/level1.list}"
   compgen -G "$REPO_DIR/*.deb" >/dev/null || die "no debs in $REPO_DIR" 1
   [[ -f "$REPO_DIR/Packages" ]] || die "$REPO_DIR/Packages missing (not an apt repo)" 1
   discover_majors
+  list_entries "$L1_LIST_DIR" "$L1_EXT_LIST" >/dev/null || die "invalid level 1 extension list (see above)" 1
   LOG_DIR="$(mktemp -d "${TMPDIR:-/tmp}/level1.XXXXXX")"
   trap 'rm -rf "$LOG_DIR"' EXIT
   junit_begin level1

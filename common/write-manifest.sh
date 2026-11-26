@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Usage: write-manifest.sh BUILDDIR
-# Writes BUILDDIR/build-manifest.json from properties files and deb/ images/.
+# Writes BUILDDIR/build-manifest.json from properties files, deb/, images/
+# and extensions/ (properties, built-NN.list, known_gaps.tsv).
 # Absent data yields null / empty arrays. Needs jq (+ dpkg-deb for packages).
 set -euo pipefail
 
@@ -40,6 +41,33 @@ for f in "$builddir"/deb/*.deb; do
     '. + [{name:$n, version:$v, file:$f, sha256:$s}]' <<<"$packages")"
 done
 
+# extensions: one entry per (name, major) the extensions stage built, i.e.
+# whose package is in extensions/built-NN.list; the properties of a known gap
+# or of a pair no longer built are left out.
+extensions='[]'
+for f in "$builddir"/extensions/*.properties; do
+  [[ -f "$f" ]] || continue
+  nn="$(prop_or_empty "$f" PG_MAJOR)"
+  pkg="$(prop_or_empty "$f" PRODUCT)"
+  list="$builddir/extensions/built-$nn.list"
+  [[ -n "$nn" && -n "$pkg" && -f "$list" ]] || continue
+  grep -qxF -- "$pkg" "$list" || continue
+  extensions="$(jq -c --arg n "$(prop_or_empty "$f" NAME)" --arg nn "$nn" --arg p "$pkg" \
+    --arg v "$(prop_or_empty "$f" VERSION)" --arg u "$(prop_or_empty "$f" SOURCE_URL)" \
+    --arg s "$(prop_or_empty "$f" SOURCE_SHA256)" \
+    '. + [{name:$n, pg_major:$nn, package:$p, version:$v, source_url:$u, source_sha256:$s}]' <<<"$extensions")"
+done
+
+# known_gaps.tsv: name<TAB>NN<TAB>phase<TAB>reason per non-must-have failure
+known_gaps='[]'
+if [[ -f "$builddir/extensions/known_gaps.tsv" ]]; then
+  while IFS=$'\t' read -r name nn phase reason; do
+    [[ -n "$name" ]] || continue
+    known_gaps="$(jq -c --arg n "$name" --arg nn "$nn" --arg ph "$phase" --arg r "$reason" \
+      '. + [{name:$n, pg_major:$nn, phase:$ph, reason:$r}]' <<<"$known_gaps")"
+  done <"$builddir/extensions/known_gaps.tsv"
+fi
+
 # images/NAME.tar[.gz|.zst]; the tag is read from optional images/NAME.tag.
 images='[]'
 for f in "$builddir"/images/*.tar "$builddir"/images/*.tar.gz "$builddir"/images/*.tar.zst; do
@@ -57,6 +85,7 @@ jq -n \
   --arg repo "$neon_repo" --arg ref "$neon_ref" --arg refsha "$neon_ref_sha" --arg sha "$neon_sha" \
   --arg builder "$builder_image" --arg created "$(_timestamp)" \
   --argjson sub "$submodules" --argjson pkgs "$packages" --argjson imgs "$images" \
+  --argjson exts "$extensions" --argjson gaps "$known_gaps" \
   '{
     neon_repo: (if $repo=="" then null else $repo end),
     neon_ref: (if $ref=="" then null else $ref end),
@@ -64,6 +93,8 @@ jq -n \
     neon_sha: (if $sha=="" then null else $sha end),
     pg_submodules: $sub,
     packages: $pkgs,
+    extensions: $exts,
+    known_gaps: $gaps,
     images: $imgs,
     builder_image: (if $builder=="" then null else $builder end),
     created_at: $created

@@ -6,7 +6,9 @@
 #   install PKG             apt-get install PKG alone (fresh debian image)
 #   all                     install everything, then version / ldd / extensions
 # Mounts: /repo (apt repo, ro), /tests (this directory's parent, ro),
-# /level1.d (extension lists, ro). Env for "all": MAJORS, PKGS, PG_SHA_<NN>.
+# /level1.d (extension lists, ro), /level1-ext.list (the extensions stage's
+# list, ro, when there is one). Env for "all": MAJORS, PKGS, PG_SHA_<NN>.
+# Sourcing it (unit tests) defines the functions only.
 set -uo pipefail
 
 LEVEL1_LIB="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -105,17 +107,19 @@ check_ldd() {
 
 as_pg() { runuser -u pgtest -- "$@"; }
 
-# try_extension NN DATADIR NAME PRELOAD -> emits the case
+# try_extension NN DATADIR NAME PRELOAD -> emits the case. PRELOAD is a
+# comma list for shared_preload_libraries, or "-" (or empty) for none.
+# CASCADE also creates the extensions NAME's control file requires.
 try_extension() {
   local nn="$1" data="$2" name="$3" preload="$4" bin="/opt/neon/v$1/bin" out
   local opts=(-c listen_addresses= -c unix_socket_directories=/tmp -c port=54329)
-  [[ -z "$preload" ]] || opts+=(-c "shared_preload_libraries=$preload")
+  [[ "$preload" == - || -z "$preload" ]] || opts+=(-c "shared_preload_libraries=$preload")
   if ! out="$(as_pg "$bin/pg_ctl" -D "$data" -o "${opts[*]}" -l "$data/log" -w start 2>&1)"; then
     emit "create-extension:v$nn:$name" fail "$out $(tail -n 20 "$data/log" 2>/dev/null)"
     return
   fi
   if out="$(as_pg "$bin/psql" -h /tmp -p 54329 -d postgres -v ON_ERROR_STOP=1 \
-    -c "CREATE EXTENSION \"$name\"" 2>&1)"; then
+    -c "CREATE EXTENSION \"$name\" CASCADE" 2>&1)"; then
     emit "create-extension:v$nn:$name" pass
   else
     emit "create-extension:v$nn:$name" fail "$out"
@@ -123,18 +127,27 @@ try_extension() {
   as_pg "$bin/pg_ctl" -D "$data" -m fast -w stop >/dev/null 2>&1 || true
 }
 
+# check_extensions NN -> one create-extension case per entry for NN. Each case
+# gets a fresh copy of one initdb cluster: an extension created earlier (e.g.
+# pgaudit, whose hooks reject DDL unless it is preloaded) cannot affect it.
 check_extensions() {
-  local nn="$1" data="/tmp/pgdata-v$1" name preload out
-  install -d -o pgtest "$data"
-  if ! out="$(as_pg "/opt/neon/v$nn/bin/initdb" -D "$data" -A trust 2>&1)"; then
+  local nn="$1" root="${LEVEL1_PGDATA_ROOT:-/tmp}" name preload out
+  local pristine="$root/pgdata-v$1-initdb" data="$root/pgdata-v$1"
+  install -d -o pgtest "$pristine"
+  if ! out="$(as_pg "/opt/neon/v$nn/bin/initdb" -D "$pristine" -A trust 2>&1)"; then
     while read -r name preload; do
       emit "create-extension:v$nn:$name" fail "initdb failed: $out"
-    done < <(list_entries "${LEVEL1_D:-/level1.d}")
+    done < <(entries_for "$nn")
     return
   fi
   while read -r name preload; do
+    rm -rf "$data"
+    if ! out="$(cp -a "$pristine" "$data" 2>&1)"; then
+      emit "create-extension:v$nn:$name" fail "copying the initdb cluster failed: $out"
+      continue
+    fi
     try_extension "$nn" "$data" "$name" "$preload"
-  done < <(list_entries "${LEVEL1_D:-/level1.d}")
+  done < <(entries_for "$nn")
 }
 
 run_all() {
@@ -155,9 +168,11 @@ run_all() {
   check_ldd bin /opt/neon/bin
 }
 
-case "${1:-}" in
-  lintian) run_lintian ;;
-  install) run_install "$2" ;;
-  all) run_all ;;
-  *) echo "usage: level1-container.sh lintian|install PKG|all" >&2; exit 2 ;;
-esac
+if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then
+  case "${1:-}" in
+    lintian) run_lintian ;;
+    install) run_install "$2" ;;
+    all) run_all ;;
+    *) echo "usage: level1-container.sh lintian|install PKG|all" >&2; exit 2 ;;
+  esac
+fi

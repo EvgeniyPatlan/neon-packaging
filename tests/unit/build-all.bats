@@ -618,3 +618,52 @@ run_stage_with() {
   [ -e "$T/deb/new.deb" ]
   [ "$(head -n1 "$T/.stamps/postgres")" = newhash ]
 }
+
+# ext_props NAME NN PKG VERSION -> BUILDDIR/extensions/NAME-NN.properties as the builder writes it
+ext_props() {
+  mkdir -p "$T/extensions"
+  printf 'PRODUCT=neon-postgresql-%s-%s\nNAME=%s\nPG_MAJOR=%s\nVERSION=%s\nRELEASE=1\nSOURCE_URL=https://example.invalid/%s.tar.gz\nSOURCE_SHA256=%064d\n' \
+    "$2" "$3" "$1" "$2" "$4" "$1" 0 >"$T/extensions/$1-$2.properties"
+}
+
+@test "write-manifest lists the built extensions and the known gaps" {
+  local nn
+  for nn in 14 15 16 17; do printf 'PG_SHA=cafe%s\n' "$nn" >"$T/neon-postgresql-$nn.properties"; done
+  ext_props pgjwt 17 pgjwt 0.2.0+gitf3d82fd
+  ext_props unit 16 unit 7.9
+  # hypopg v17 failed in the deb phase: properties exist, the package was not built
+  ext_props hypopg 17 hypopg 1.4.1
+  printf 'neon-postgresql-17-pgjwt\n' >"$T/extensions/built-17.list"
+  printf 'neon-postgresql-16-unit\n' >"$T/extensions/built-16.list"
+  printf 'hypopg\t17\tdeb\tmake failed: x\n' >"$T/extensions/known_gaps.tsv"
+  run "$WM" "$T"
+  [ "$status" -eq 0 ]
+  m="$T/build-manifest.json"
+  [ "$(jq -r '.extensions | length' "$m")" = 2 ]
+  [ "$(jq -c '.extensions[] | select(.name == "unit")' "$m")" = \
+    '{"name":"unit","pg_major":"16","package":"neon-postgresql-16-unit","version":"7.9","source_url":"https://example.invalid/unit.tar.gz","source_sha256":"'"$(printf '%064d' 0)"'"}' ]
+  [ "$(jq -r '.known_gaps | length' "$m")" = 1 ]
+  [ "$(jq -r '.known_gaps[0].name' "$m")" = hypopg ]
+  [ "$(jq -c '.known_gaps[0]' "$m")" = '{"name":"hypopg","pg_major":"17","phase":"deb","reason":"make failed: x"}' ]
+  # pg_submodules ignores extensions/*.properties
+  [ "$(jq -r '.pg_submodules | keys | join(" ")' "$m")" = "14 15 16 17" ]
+}
+
+@test "write-manifest without an extensions dir has empty extensions and known_gaps" {
+  run "$WM" "$T"
+  [ "$status" -eq 0 ]
+  run jq -e '(.extensions==[]) and (.known_gaps==[])' "$T/build-manifest.json"
+  [ "$status" -eq 0 ]
+}
+
+@test "test-l1 stage hash changes with extensions/level1.list" {
+  mkdir -p "$T/repo" "$T/extensions"
+  echo a >"$T/repo/neon-storage_0.1-1.trixie_amd64.deb"
+  h1="$("$BA" --builddir="$T" --hash_of=test-l1)"
+  printf 'hypopg majors=17\n' >"$T/extensions/level1.list"
+  h2="$("$BA" --builddir="$T" --hash_of=test-l1)"
+  [ "$h1" != "$h2" ]
+  printf 'hypopg majors=16,17\n' >"$T/extensions/level1.list"
+  h3="$("$BA" --builddir="$T" --hash_of=test-l1)"
+  [ "$h2" != "$h3" ]
+}

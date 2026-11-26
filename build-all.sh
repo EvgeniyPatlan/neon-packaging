@@ -150,7 +150,8 @@ stage_consumes() {
     neon) pg_dev_debs ;;
     extensions) pg_dev_debs "$EXT_MAJORS" ;;
     images) image_debs; ext_image_debs ;;
-    test-l1 | test-l2) repo_debs ;;
+    test-l1) repo_debs; echo "$BUILDDIR/extensions/level1.list" ;;
+    test-l2) repo_debs ;;
     test-l3) image_artifacts ;;
     *) ;;
   esac
@@ -465,7 +466,7 @@ repo_debs() {
 stage_test_l1() {
   local rc=0
   mkdir -p "$BUILDDIR/test-results"
-  "$ROOT/tests/level1-packages.sh" "$BUILDDIR" || rc=$?
+  "$ROOT/tests/level1-packages.sh" "$BUILDDIR" "$BUILDDIR/extensions/level1.list" || rc=$?
   [[ ! -f "$BUILDDIR/test-results/level1.xml" ]] || add_output "$BUILDDIR/test-results/level1.xml"
   return "$rc"
 }
