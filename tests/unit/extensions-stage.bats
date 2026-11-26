@@ -149,7 +149,7 @@ deb_of() { echo "$B/deb/neon-postgresql-$2-${1//_/-}_1.0-1.trixie_amd64.deb"; }
   run "$BA" --builddir="$T" --dry_run --extensions=pgvector,bogus
   [ "$status" -eq 2 ]
   [[ "$output" == *"unknown extension 'bogus'"* ]]
-  [[ "$output" == *"valid names: hll hypopg ip4r online_advisor pg_cron "*" prefix rum wal2json"* ]]
+  [[ "$output" == *"valid names: h3-pg hll hypopg ip4r online_advisor pg_cron "*" prefix rum wal2json"* ]]
 }
 
 @test "--extensions rejects a malformed value" {

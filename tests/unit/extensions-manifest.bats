@@ -256,16 +256,16 @@ setup() {
   done
 }
 
-@test "the real manifest plans the 23 batch (a) extensions and postgis; must_have is exactly the five" {
+@test "the real manifest plans the 23 batch (a) extensions, postgis, h3-pg and pgrouting; must_have is exactly the five" {
   run ext_plan "$M" all
   [ "$status" -eq 0 ]
-  [ "${#lines[@]}" -eq 24 ]
+  [ "${#lines[@]}" -eq 26 ]
   [ "$(awk -F'\t' '$5 == 1 { print $1 }' <<<"$output" | LC_ALL=C sort | paste -sd,)" = "pg_cron,pg_partman,pgaudit,pgvector,postgis" ]
   # pgauditlogtofile comes after the pgaudit it depends on
   [ "$(grep -nP '^pgaudit\t' <<<"$output" | cut -d: -f1)" -lt "$(grep -nP '^pgauditlogtofile\t' <<<"$output" | cut -d: -f1)" ]
   run ext_entry_hashes "$M" all
-  # 23 x 4 majors + online_advisor on 17 only
-  [ "${#lines[@]}" -eq 93 ]
+  # 25 x 4 majors + online_advisor on 17 only
+  [ "${#lines[@]}" -eq 101 ]
 }
 
 @test "the real manifest: postgis is one autotools package with seven controls, 3.3.3 on 14-16 and 3.5.0 on 17" {
@@ -289,6 +289,36 @@ setup() {
   grep -qx libsfcgal-dev <<<"$bd"
   run grep -xE 'autoconf|automake|libtool|pkg-config|libxml2-dev|libcgal-dev' <<<"$bd"
   [ "$status" -eq 1 ]
+}
+
+@test "the real manifest: h3-pg builds offline against the h3 extra source; pgrouting 3.4.2 (patched) on 14-16, 3.6.2 on 17" {
+  local nn
+  run ext_plan "$M" all
+  [ "$status" -eq 0 ]
+  [ "$(awk -F'\t' '$1 == "h3-pg" { print $2 "|" $3 "|" $4 "|" $5 "|" $6 }' <<<"$output")" = "h3-pg|14 15 16 17|postgis|0|h3,h3_postgis" ]
+  [ "$(awk -F'\t' '$1 == "pgrouting" { print $2 "|" $3 "|" $4 "|" $5 "|" $6 }' <<<"$output")" = "pgrouting|14 15 16 17|postgis|0|pgrouting" ]
+  # both come after the postgis they depend on
+  [ "$(grep -nP '^postgis\t' <<<"$output" | cut -d: -f1)" -lt "$(grep -nP '^h3-pg\t' <<<"$output" | cut -d: -f1)" ]
+  [ "$(grep -nP '^postgis\t' <<<"$output" | cut -d: -f1)" -lt "$(grep -nP '^pgrouting\t' <<<"$output" | cut -d: -f1)" ]
+  for nn in 14 17; do
+    run ext_entry_json "$M" h3-pg "$nn"
+    [ "$(jq -r '[.type, .version, .install_component, .trusted, .license] | join(" ")' <<<"$output")" = "cmake 4.1.3 h3-pg true Apache-2.0" ]
+    [ "$(jq -r .source.url <<<"$output")" = "https://github.com/postgis/h3-pg/archive/refs/tags/v4.1.3.tar.gz" ]
+    [ "$(jq -r '.extra_sources | map(.url + " " + .dest + " " + (.extract | tostring)) | join(",")' <<<"$output")" = \
+      "https://github.com/uber/h3/archive/refs/tags/v4.1.0.tar.gz third_party/h3 true" ]
+    [ "$(jq -r .cmake_args <<<"$output")" = '-DFETCHCONTENT_FULLY_DISCONNECTED=ON -DFETCHCONTENT_SOURCE_DIR_H3=$(CURDIR)/third_party/h3' ]
+    # the cmake template already brings cmake and ninja-build
+    [ "$(jq -r '.build_depends // [] | length' <<<"$output")" = 0 ]
+  done
+  for nn in 14 15 16; do
+    run ext_entry_json "$M" pgrouting "$nn"
+    [ "$(jq -r '.version + " " + .source.url' <<<"$output")" = "3.4.2 https://github.com/pgRouting/pgrouting/archive/v3.4.2.tar.gz" ]
+    [ "$(jq -r '.patches | join(",")' <<<"$output")" = "overrides/pgrouting/patches/pgrouting-3.4.2-gcc14-int-conversion.patch" ]
+  done
+  run ext_entry_json "$M" pgrouting 17
+  [ "$(jq -r '.version + " " + .source.url' <<<"$output")" = "3.6.2 https://github.com/pgRouting/pgrouting/archive/v3.6.2.tar.gz" ]
+  [ "$(jq -r '.patches // [] | length' <<<"$output")" = 0 ]
+  [ "$(jq -r '[.type, .trusted, .license, (.build_depends | join(","))] | join(" ")' <<<"$output")" = "cmake true GPL-2+ libboost-dev,libboost-graph-dev" ]
 }
 
 @test "every override patch is listed by its entry and starts with a header saying why" {

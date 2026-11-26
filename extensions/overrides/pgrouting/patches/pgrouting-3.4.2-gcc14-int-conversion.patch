@@ -1,0 +1,29 @@
+Description: drop DatumGetCString() around SPI_getvalue() (gcc 14 int-conversion)
+ SPI_getvalue() already returns a char *, but pgrouting 3.4.2 wraps it in
+ DatumGetCString(), which takes a Datum. gcc 14 makes -Wint-conversion an
+ error, so src/common/get_check_data.c:448 and src/trsp/trsp.c:117 fail to
+ compile. Use the char * directly (the trsp.c line keeps its parentheses so
+ the change stays on one line). pgrouting 3.6.2 (v17) already calls
+ SPI_getvalue() without the wrapper; drop the patch with 3.4.2.
+Forwarded: not-needed
+
+--- a/src/common/get_check_data.c
++++ b/src/common/get_check_data.c
+@@ -445,5 +445,5 @@
+ 
+ char*
+ pgr_SPI_getText(HeapTuple *tuple, TupleDesc *tupdesc,  Column_info_t info) {
+-    return DatumGetCString(SPI_getvalue(*tuple, *tupdesc, info.colNumber));
++    return SPI_getvalue(*tuple, *tupdesc, info.colNumber);
+ }
+--- a/src/trsp/trsp.c
++++ b/src/trsp/trsp.c
+@@ -114,7 +114,7 @@
+   if (isnull)
+     elog(ERROR, "to_cost contains a null value");
+   rest->to_cost = DatumGetFloat8(binval);
+-  char *str = DatumGetCString(SPI_getvalue(*tuple, *tupdesc,
++  char *str = (SPI_getvalue(*tuple, *tupdesc,
+        restrict_columns->via_path));
+ 
+   // PGR_DBG("restriction: %f, %i, %s", rest->to_cost, rest->target_id, str);

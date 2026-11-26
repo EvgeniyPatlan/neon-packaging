@@ -189,11 +189,31 @@ fetch_verified() {
   fi
 }
 
+# symlink_escapes NAME TARGET -> 0 when the relative symlink NAME -> TARGET, resolved
+# lexically from NAME's directory, leaves the tree below NAME's top-level component
+# (the one --strip-components=1 removes), i.e. points outside dest.
+symlink_escapes() {
+  local name="$1" target="$2" c
+  local -a parts=() path=()
+  IFS=/ read -r -a parts <<<"${name%/*}/$target"
+  # parts[0] is the stripped top level; the link's own name was replaced by its target.
+  for c in "${parts[@]:1}"; do
+    case "$c" in
+      "" | .) ;;
+      ..) ((${#path[@]} > 0)) || return 0; unset 'path[-1]' ;;
+      *) path+=("$c") ;;
+    esac
+  done
+  return 1
+}
+
 # (listed with -P so tar shows link targets raw instead of stripping a leading / or ../)
 # check_tar_members TARBALL URL -> dies "unsafe member M in URL" for an absolute member, a ..
-# component, or a link whose target is absolute or contains ..
+# component, a hardlink whose target is absolute or contains .., a symlink whose target is
+# absolute or (resolved from its directory) points outside dest, or a member below a symlink.
 check_tar_members() {
-  local file="$1" url="$2" listing perm rest name target sep=""
+  local file="$1" url="$2" listing perm rest name target sep="" m
+  local -a names=() links=()
   listing="$(tar -tPzvf "$file")" || ext_die "cannot list $url"
   while IFS=' ' read -r perm _ _ _ _ rest; do
     [[ -n "$perm" ]] || continue
@@ -205,8 +225,23 @@ check_tar_members() {
     # A name or target containing the separator makes the split ambiguous: refuse it.
     if [[ -n "$target" && "$target" == *"$sep"* ]]; then ext_die "unsafe member $rest in $url"; fi
     if [[ "$name" == /* || "$name" =~ (^|/)\.\.(/|$) ]]; then ext_die "unsafe member $name in $url"; fi
-    if [[ -n "$target" && ( "$target" == /* || "$target" == *..* ) ]]; then ext_die "unsafe member $name in $url"; fi
+    if [[ -n "$target" && "$target" == /* ]]; then ext_die "unsafe member $name in $url"; fi
+    case "$perm" in
+      l*) if [[ "$target" == *..* ]] && symlink_escapes "$name" "$target"; then
+            ext_die "unsafe member $name in $url"
+          fi
+          links+=("${name%/}") ;;
+      h*) if [[ "$target" == *..* ]]; then ext_die "unsafe member $name in $url"; fi ;;
+    esac
+    names+=("$name")
   done <<<"$listing"
+  # A member written through a symlinked directory would land where the link points,
+  # which the lexical check above does not follow.
+  for m in "${links[@]}"; do
+    for name in "${names[@]}"; do
+      if [[ "$name" == "$m/"* ]]; then ext_die "unsafe member $name in $url"; fi
+    done
+  done
 }
 
 # stage_patches STAGE -> copies the entry's patches into STAGE/debian/patches with a series

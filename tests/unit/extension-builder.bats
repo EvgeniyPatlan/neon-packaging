@@ -266,6 +266,40 @@ link_tar() {
   [[ "$output" == *"x v17: unsafe member lib-9/up in file://$T/sd.tar.gz"* ]]
 }
 
+@test "extract: a symlink with .. that climbs above the stripped top level dies as unsafe" {
+  link_tar su 'mkdir -p a/b; ln -s ../../../x a/b/up'
+  extract_manifest "$T/su.tar.gz"
+  run build x --get_sources=1
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"x v17: unsafe member lib-9/a/b/up in file://$T/su.tar.gz"* ]]
+  [ -z "$(ls "$W"/source_tarball 2>/dev/null)" ]
+}
+
+@test "extract: a symlink with .. that dips below and climbs back out dies as unsafe" {
+  link_tar sb 'mkdir a; ln -s ../../lib-9/a/x a/l'
+  extract_manifest "$T/sb.tar.gz"
+  run build x --get_sources=1
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"x v17: unsafe member lib-9/a/l in file://$T/sb.tar.gz"* ]]
+}
+
+@test "extract: a member below a symlinked directory dies as unsafe" {
+  link_tar sp 'mkdir -p d/e; ln -s d/e via; printf z >d/e/f' --transform 's,^lib-9/d/e/f$,lib-9/via/f,'
+  extract_manifest "$T/sp.tar.gz"
+  run build x --get_sources=1
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"x v17: unsafe member lib-9/via/f in file://$T/sp.tar.gz"* ]]
+}
+
+@test "extract: a symlink with .. that stays inside dest is accepted (h3's website/versioned_docs links)" {
+  link_tar si 'mkdir -p docs/community v/v3; printf z >docs/community/f; ln -s ../../docs/community v/v3/community'
+  extract_manifest "$T/si.tar.gz"
+  run build x --get_sources=1
+  [ "$status" -eq 0 ]
+  tar -xzf "$W"/source_tarball/*.orig.tar.gz -C "$T"
+  [ "$(cat "$T"/neon-postgresql-17-x-1.0/vendor/lib/v/v3/community/f)" = z ]
+}
+
 @test "extract: a hardlink with an absolute target dies as unsafe" {
   link_tar ha 'printf z >a; ln a b' --sort=name --transform 's,^lib-9/a$,/etc/passwd,RS'
   extract_manifest "$T/ha.tar.gz"

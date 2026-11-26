@@ -581,3 +581,86 @@ extensions:
       - protobuf-c-compiler
       - libpcre2-dev
       - libsfcgal-dev
+
+  h3-pg:
+    version: "4.1.3"
+    source:
+      # Upstream's github.com/zachasme/h3-pg URL 404s; the project moved to postgis/h3-pg,
+      # which serves the same bytes (same sha256 as upstream's).
+      url: https://github.com/postgis/h3-pg/archive/refs/tags/v4.1.3.tar.gz
+      sha256: 5c17f09a820859ffe949f847bebf1be98511fb8f1bd86f94932512c00479e324
+    # h3-pg FetchContent-downloads the h3 C library at cmake time (cmake/h3/CMakeLists.txt)
+    # and links it statically into h3.so and h3_postgis.so. The deb phase is offline, so
+    # the same h3 tarball is unpacked here and cmake is pointed at it. Upstream compute
+    # also builds h3 separately into /usr; h3-pg does not use that copy.
+    extra_sources:
+      - url: https://github.com/uber/h3/archive/refs/tags/v4.1.0.tar.gz
+        sha256: ec99f1f5974846bde64f4513cf8d2ea1b8d172d2218ab41803bf6a63532272bc
+        dest: third_party/h3
+        extract: true
+    license: Apache-2.0
+    # h3-pg's file headers, and the statically linked h3 C library's (also Apache-2.0).
+    copyright:
+      - "Copyright 2018-2023 Bytes & Brains"
+      - "Copyright 2016-2018, 2020-2022 Uber Technologies, Inc."
+    type: cmake
+    pg_majors: [14, 15, 16, 17]
+    cmake_args: -DFETCHCONTENT_FULLY_DISCONNECTED=ON -DFETCHCONTENT_SOURCE_DIR_H3=$(CURDIR)/third_party/h3
+    install_component: h3-pg
+    control:
+      - h3
+      - h3_postgis
+    trusted: true
+    # h3_postgis requires h3, postgis and postgis_raster (runtime only).
+    depends:
+      - postgis
+
+  pgrouting:
+    # Uses versioned libraries (libpgrouting-3.4 / -3.6). Base values are the newest
+    # major; every major is listed explicitly below.
+    version: "3.6.2"
+    source:
+      url: https://github.com/pgRouting/pgrouting/archive/v3.6.2.tar.gz
+      sha256: f4a1ed79d6f714e52548eca3bb8e5593c6745f1bde92eb5fb858efd8984dffa2
+    license: GPL-2+
+    copyright:
+      - "Copyright (c) 2015 pgRouting developers"
+    type: cmake
+    pg_majors: [14, 15, 16, 17]
+    per_major:
+      # 3.4.2 fails with gcc 14 (-Wint-conversion is an error); the patch drops the two
+      # DatumGetCString() wrappers around SPI_getvalue().
+      14:
+        version: "3.4.2"
+        source:
+          url: https://github.com/pgRouting/pgrouting/archive/v3.4.2.tar.gz
+          sha256: cac297c07d34460887c4f3b522b35c470138760fe358e351ad1db4edb6ee306e
+        patches:
+          - overrides/pgrouting/patches/pgrouting-3.4.2-gcc14-int-conversion.patch
+      15:
+        version: "3.4.2"
+        source:
+          url: https://github.com/pgRouting/pgrouting/archive/v3.4.2.tar.gz
+          sha256: cac297c07d34460887c4f3b522b35c470138760fe358e351ad1db4edb6ee306e
+        patches:
+          - overrides/pgrouting/patches/pgrouting-3.4.2-gcc14-int-conversion.patch
+      16:
+        version: "3.4.2"
+        source:
+          url: https://github.com/pgRouting/pgrouting/archive/v3.4.2.tar.gz
+          sha256: cac297c07d34460887c4f3b522b35c470138760fe358e351ad1db4edb6ee306e
+        patches:
+          - overrides/pgrouting/patches/pgrouting-3.4.2-gcc14-int-conversion.patch
+      17:
+        version: "3.6.2"
+        source:
+          url: https://github.com/pgRouting/pgrouting/archive/v3.6.2.tar.gz
+          sha256: f4a1ed79d6f714e52548eca3bb8e5593c6745f1bde92eb5fb858efd8984dffa2
+    control: pgrouting
+    trusted: true
+    # pgrouting.control requires postgis (runtime only; Boost graph is header-only).
+    depends:
+      - postgis
+    build_depends:
+      - libboost-dev
+      - libboost-graph-dev
