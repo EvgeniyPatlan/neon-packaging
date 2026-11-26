@@ -1,0 +1,12 @@
+extensions:
+  a:
+    version: "1.0"
+    source: {url: https://example.invalid/a.tar.gz, sha256: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa}
+    license: PostgreSQL
+    copyright: ["Copyright (c) 2010-2024, A"]
+    type: pgxs
+    pg_majors: [14, 17]
+    control: a
+    trusted: true
+    copyright_extra:
+      - {files: "vendor/*", copyright: ["Copyright (c) V"], license: WTFPL}

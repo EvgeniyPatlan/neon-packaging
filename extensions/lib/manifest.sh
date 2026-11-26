@@ -63,6 +63,21 @@ def copyright_probs($p):
                then "\($p): every line must be a non-empty single-line string (got \(tojson))"
                elif test("@") then "\($p): no e-mail addresses (got \(tojson))"
                else empty end ] end;
+# copyright_extra: DEP-5 stanzas for bundled third-party code, [{files, copyright, license}].
+# files: space-separated source paths or globs; not "*" (the main stanza), not under debian/.
+def files_ok: isstr and test("\\A[A-Za-z0-9_.+*/-]+( [A-Za-z0-9_.+*/-]+)*\\z")
+  and (split(" ") | all(.[]; . != "*" and (startswith("debian/") | not) and (test("(^|/)\\.\\.(/|$)") | not)));
+def cextra_probs($p):
+  if type != "array" then ["\($p): must be a list of {files, copyright, license}"]
+  else [ to_entries[] | .key as $i | .value
+         | if type != "object" then "\($p)[\($i)]: must be a map {files, copyright, license}"
+           else (keys[] | select(. as $k | ["files","copyright","license"] | index($k) | not) | "\($p)[\($i)].\(.): unknown field"),
+                (if (.files | files_ok) then empty
+                 else "\($p)[\($i)].files: must be space-separated source paths or globs (A-Za-z0-9_.+*/-), not * and not under debian/ (got \(.files | tojson))" end),
+                (if has("copyright") then (.copyright | copyright_probs("\($p)[\($i)].copyright")[]) else "\($p)[\($i)].copyright: required" end),
+                (.license as $l | if ($l | isstr) and ($lic | index($l)) != null then empty
+                 else "\($p)[\($i)].license: \($l | tojson) has no text in extensions/templates/licenses" end)
+           end ] end;
 def patch_probs($n):
   if type != "array" then ["patches: must be a list"]
   else [ .[] | select((isstr and (test("^compute/patches/[^/]+\\.patch$") or test("^overrides/\($n)/patches/[^/]+\\.patch$"))) | not)
@@ -89,7 +104,7 @@ def args_probs($p):
   [ ("cmake_args","configure_args") as $f | select(has($f))
     | if (.[$f] | args_ok) then empty
       else "\($p)\($f): only A-Za-z0-9_=./:,+@ - and space are allowed, plus the literal $(CURDIR) (got \(.[$f] | tojson))" end ];
-def known: ["cmake_args","configure_args","autogen","install_component","build_jobs","version","source","extra_sources","type","license","copyright","pg_majors","per_major","package","control",
+def known: ["cmake_args","configure_args","autogen","install_component","build_jobs","version","source","extra_sources","type","license","copyright","copyright_extra","pg_majors","per_major","package","control",
             "must_have","trusted","release","make_args","build_depends","runtime_depends",
             "depends","patches","test","arch"];
 if (.extensions | type) != "object" then "<top>: extensions must be a map"
@@ -109,6 +124,7 @@ else
          else "license: \($e.license | tojson) has no text in extensions/templates/licenses (one of \($lic | join(" ")))" end),
         (if ($e | has("copyright") | not) then "copyright: required (upstream holder lines)"
          else ($e.copyright | copyright_probs("copyright")[]) end),
+        (if ($e | has("copyright_extra")) then ($e.copyright_extra | cextra_probs("copyright_extra")[]) else empty end),
         (if (["pgxs","cmake","autotools"] | index($e.type)) != null then empty
          elif ($e | has("type")) then "type: \($e.type | tojson) not supported (pgxs, cmake or autotools)"
          else "type: required" end),
@@ -131,12 +147,13 @@ else
                | (if ($pgm | index($k)) and (($e.pg_majors // []) | map(tostring) | index($k)) then empty
                   else "per_major.\($k): not in pg_majors" end),
                  (if ($v | type) != "object" then "per_major.\($k): must be a map"
-                  else ($v | keys[] | select(. as $f | ["version","source","patches","copyright","extra_sources","cmake_args","configure_args"] | index($f) | not)
-                        | "per_major.\($k).\(.): not allowed (version, source, patches, copyright, extra_sources, cmake_args, configure_args only)"),
+                  else ($v | keys[] | select(. as $f | ["version","source","patches","copyright","copyright_extra","extra_sources","cmake_args","configure_args"] | index($f) | not)
+                        | "per_major.\($k).\(.): not allowed (version, source, patches, copyright, copyright_extra, extra_sources, cmake_args, configure_args only)"),
                        ($v | field_probs("per_major.\($k)."; $e.type))[],
                        ($v | args_probs("per_major.\($k).")[]),
                        (if ($v | has("extra_sources")) then ($v.extra_sources | extra_probs("per_major.\($k).extra_sources")[]) else empty end),
                        (if ($v | has("copyright")) then ($v.copyright | copyright_probs("per_major.\($k).copyright")[]) else empty end),
+                       (if ($v | has("copyright_extra")) then ($v.copyright_extra | cextra_probs("per_major.\($k).copyright_extra")[]) else empty end),
                        (if ($v | has("version")) and ($v.version | isstr and test("^[0-9][A-Za-z0-9.+~]*$") | not)
                         then "per_major.\($k).version: invalid" else empty end),
                        (if ($v | has("source")) then ($v.source | src_probs("per_major.\($k).source")[]) else empty end),

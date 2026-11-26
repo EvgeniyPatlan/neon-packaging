@@ -16,11 +16,16 @@
 #   build_jobs     integer 1-64, caps build parallelism
 #   copyright      upstream holder lines, verbatim from the LICENSE/COPYRIGHT file at this
 #                  version (no e-mail addresses); per_major may override them
+#   copyright_extra  [{files, copyright, license}]: one extra debian/copyright stanza per bundled
+#                  third-party component (e.g. statically linked code). files: space-separated
+#                  source paths or globs (not *, not debian/); copyright and license as above
 #   license        short license name of the upstream sources at this version; must have a
 #                  DEP-5 text in extensions/templates/licenses/ (rendered into debian/copyright)
 #   pg_majors      subset of PG_MAJORS (common/versions.sh)
-#   per_major      {NN: {version?, source?, patches?, copyright?, extra_sources?, cmake_args?,
-#                  configure_args?}} shallow-merged over the base entry for major NN
+#   per_major      {NN: {version?, source?, patches?, copyright?, copyright_extra?, extra_sources?,
+#                  cmake_args?, configure_args?}} merged over the base entry for major NN with jq's
+#                  recursive merge: maps merge key by key (a per_major source with only url keeps
+#                  the base sha256), lists and strings replace the base value entirely
 #   package        default: name lowercased, _ -> -
 #   control        extension control name, a non-empty list of them (one package, several
 #                  controls), or null (then test.skip_create is required)
@@ -710,11 +715,38 @@ extensions:
     license: BSD-3-Clause
     copyright:
       - "Copyright (c) 2006-2015, Rational Discovery LLC, Greg Landrum, and Julie Penzotti and others"
+    # debian/copyright: RDKit's own BSD-3-Clause (copyright above), then the code it builds
+    # in from these sources (InChI, Avalon, coordgenlibs, maeparser and, on 17, pubchem-align3d
+    # are linked into rdkit.so statically; Catch2 is only in the source package). Holder lines
+    # are verbatim from each component's licence file; the InChI one from LICENCE.pdf.
+    copyright_extra:
+      - files: neon-externals/INCHI-1-SRC.zip
+        copyright: ["Copyright (C) IUPAC and InChI Trust"]
+        license: IUPAC-InChI-Trust-1.0+
+      - files: neon-externals/AvalonToolkit_2.0.5-pre.3.tar.gz
+        copyright: ["Copyright 2001-2011 Novartis Pharma AG. All rights reserved."]
+        license: BSD-3-Clause-Novartis
+      - files: External/CoordGen/coordgen/*
+        copyright: ["Copyright (c) 2017, Schrödinger, Inc."]
+        license: BSD-3-Clause
+      - files: External/CoordGen/maeparser/*
+        copyright: ["Copyright 2017 Schrödinger, LLC"]
+        license: MIT
+      - files: neon-externals/27f063f.tar.gz
+        copyright: ["National Center for Biotechnology Information (a United States Government Work, public domain)"]
+        license: public-domain-NCBI
+      - files: External/catch2/*
+        copyright: ["Copyright Catch2 Authors"]
+        license: BSL-1.0
     type: cmake
     pg_majors: [14, 15, 16, 17]
     # Upstream compute's cmake line, minus what the cmake template already passes
     # (-GNinja, CMAKE_BUILD_TYPE=Release, PostgreSQL_CONFIG). RDKit's find_package(PostgreSQL)
     # does not ask pg_config, so the PostgreSQL_* paths are pg_config's values for the major.
+    # CMAKE_SKIP_RPATH: the pgsql component installs rdkit.so with a cp script
+    # (install(SCRIPT InstallPgSql.cmake)), so cmake never swaps the build-tree RPATH (the
+    # -Wl,-rpath of Code/PgSQL/rdkit/lib, plus the dir of the libpq it linked) for an install
+    # one. rdkit.so needs nothing from /opt/neon/vNN/lib, so it ships without any RUNPATH.
     cmake_args: >-
       -DRDK_BUILD_CAIRO_SUPPORT=OFF
       -DRDK_BUILD_INCHI_SUPPORT=ON
@@ -731,6 +763,7 @@ extensions:
       -DRDK_USE_URF=OFF
       -DRDK_BUILD_PGSQL=ON
       -DRDK_PGSQL_STATIC=ON
+      -DCMAKE_SKIP_RPATH=ON
       -DPostgreSQL_INCLUDE_DIR=/opt/neon/v17/include
       -DPostgreSQL_TYPE_INCLUDE_DIR=/opt/neon/v17/include/postgresql/server
       -DPostgreSQL_LIBRARY_DIR=/opt/neon/v17/lib
@@ -771,6 +804,22 @@ extensions:
             sha256: b9b592bd743c09f13ee4bf35fc30eeee2748963184f6bea836b146e6cc2a585a
             dest: External/catch/catch
             extract: true
+        copyright_extra:
+          - files: neon-externals/INCHI-1-SRC.zip
+            copyright: ["Copyright (C) IUPAC and InChI Trust"]
+            license: IUPAC-InChI-Trust-1.0+
+          - files: neon-externals/AvalonToolkit_2.0.5-pre.3.tar.gz
+            copyright: ["Copyright 2001-2011 Novartis Pharma AG. All rights reserved."]
+            license: BSD-3-Clause-Novartis
+          - files: External/CoordGen/coordgen/*
+            copyright: ["Copyright (c) 2017, Schrödinger, Inc."]
+            license: BSD-3-Clause
+          - files: External/CoordGen/maeparser/*
+            copyright: ["Copyright 2017 Schrödinger, LLC"]
+            license: MIT
+          - files: External/catch/catch/*
+            copyright: ["Copyright (c) 2022 Two Blue Cubes Ltd. All rights reserved."]
+            license: BSL-1.0
         cmake_args: >-
           -DRDK_BUILD_CAIRO_SUPPORT=OFF
           -DRDK_BUILD_INCHI_SUPPORT=ON
@@ -787,6 +836,7 @@ extensions:
           -DRDK_USE_URF=OFF
           -DRDK_BUILD_PGSQL=ON
           -DRDK_PGSQL_STATIC=ON
+          -DCMAKE_SKIP_RPATH=ON
           -DPostgreSQL_INCLUDE_DIR=/opt/neon/v14/include
           -DPostgreSQL_TYPE_INCLUDE_DIR=/opt/neon/v14/include/postgresql/server
           -DPostgreSQL_LIBRARY_DIR=/opt/neon/v14/lib
@@ -820,6 +870,22 @@ extensions:
             sha256: b9b592bd743c09f13ee4bf35fc30eeee2748963184f6bea836b146e6cc2a585a
             dest: External/catch/catch
             extract: true
+        copyright_extra:
+          - files: neon-externals/INCHI-1-SRC.zip
+            copyright: ["Copyright (C) IUPAC and InChI Trust"]
+            license: IUPAC-InChI-Trust-1.0+
+          - files: neon-externals/AvalonToolkit_2.0.5-pre.3.tar.gz
+            copyright: ["Copyright 2001-2011 Novartis Pharma AG. All rights reserved."]
+            license: BSD-3-Clause-Novartis
+          - files: External/CoordGen/coordgen/*
+            copyright: ["Copyright (c) 2017, Schrödinger, Inc."]
+            license: BSD-3-Clause
+          - files: External/CoordGen/maeparser/*
+            copyright: ["Copyright 2017 Schrödinger, LLC"]
+            license: MIT
+          - files: External/catch/catch/*
+            copyright: ["Copyright (c) 2022 Two Blue Cubes Ltd. All rights reserved."]
+            license: BSL-1.0
         cmake_args: >-
           -DRDK_BUILD_CAIRO_SUPPORT=OFF
           -DRDK_BUILD_INCHI_SUPPORT=ON
@@ -836,6 +902,7 @@ extensions:
           -DRDK_USE_URF=OFF
           -DRDK_BUILD_PGSQL=ON
           -DRDK_PGSQL_STATIC=ON
+          -DCMAKE_SKIP_RPATH=ON
           -DPostgreSQL_INCLUDE_DIR=/opt/neon/v15/include
           -DPostgreSQL_TYPE_INCLUDE_DIR=/opt/neon/v15/include/postgresql/server
           -DPostgreSQL_LIBRARY_DIR=/opt/neon/v15/lib
@@ -869,6 +936,22 @@ extensions:
             sha256: b9b592bd743c09f13ee4bf35fc30eeee2748963184f6bea836b146e6cc2a585a
             dest: External/catch/catch
             extract: true
+        copyright_extra:
+          - files: neon-externals/INCHI-1-SRC.zip
+            copyright: ["Copyright (C) IUPAC and InChI Trust"]
+            license: IUPAC-InChI-Trust-1.0+
+          - files: neon-externals/AvalonToolkit_2.0.5-pre.3.tar.gz
+            copyright: ["Copyright 2001-2011 Novartis Pharma AG. All rights reserved."]
+            license: BSD-3-Clause-Novartis
+          - files: External/CoordGen/coordgen/*
+            copyright: ["Copyright (c) 2017, Schrödinger, Inc."]
+            license: BSD-3-Clause
+          - files: External/CoordGen/maeparser/*
+            copyright: ["Copyright 2017 Schrödinger, LLC"]
+            license: MIT
+          - files: External/catch/catch/*
+            copyright: ["Copyright (c) 2022 Two Blue Cubes Ltd. All rights reserved."]
+            license: BSL-1.0
         cmake_args: >-
           -DRDK_BUILD_CAIRO_SUPPORT=OFF
           -DRDK_BUILD_INCHI_SUPPORT=ON
@@ -885,6 +968,7 @@ extensions:
           -DRDK_USE_URF=OFF
           -DRDK_BUILD_PGSQL=ON
           -DRDK_PGSQL_STATIC=ON
+          -DCMAKE_SKIP_RPATH=ON
           -DPostgreSQL_INCLUDE_DIR=/opt/neon/v16/include
           -DPostgreSQL_TYPE_INCLUDE_DIR=/opt/neon/v16/include/postgresql/server
           -DPostgreSQL_LIBRARY_DIR=/opt/neon/v16/lib

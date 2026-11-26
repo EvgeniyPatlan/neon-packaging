@@ -1,0 +1,16 @@
+extensions:
+  a:
+    version: "1.0"
+    source: {url: https://example.invalid/a.tar.gz, sha256: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa}
+    license: PostgreSQL
+    copyright: ["Copyright (c) 2010-2024, A"]
+    type: pgxs
+    pg_majors: [14, 17]
+    control: a
+    trusted: true
+    copyright_extra:
+      - {files: "vendor/* neon-externals/v.zip", copyright: ["Copyright (c) V", "Portions (c) W"], license: MIT}
+    per_major:
+      14:
+        copyright_extra:
+          - {files: "old/*", copyright: ["Copyright (c) O"], license: BSD-3-Clause}

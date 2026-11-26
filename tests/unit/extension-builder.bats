@@ -1033,3 +1033,148 @@ deb_run() {
     grep -q -- "-DPostgreSQL_TYPE_INCLUDE_DIR=/opt/neon/v$nn/include/postgresql/server" "$T/debian/rules"
   done
 }
+
+# --- final-review fixes: extra-source containment, re-checked fields, bundled copyright ------
+
+@test "a non-extracted extra source cannot follow a symlink the main tarball plants at its dest" {
+  mkdir -p "$T/outside"
+  rm -rf "$T/up/ext-1.0/sql"
+  ln -s "$T/outside" "$T/up/ext-1.0/sql"
+  tar -C "$T/up" -czf "$T/ext.tar.gz" ext-1.0
+  sed -i "s/sha256: $SHA}/sha256: $(sha256sum "$T/ext.tar.gz" | cut -d' ' -f1)}/" "$T/m.yaml"
+  run build a --get_sources=1
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"a v17: extra source dest sql/ext--0.9.sql leaves the source tree"* ]]
+  [ -z "$(ls -A "$T/outside")" ]
+  [ -z "$(ls "$W"/source_tarball 2>/dev/null)" ]
+  [ -z "$(ls "$W"/extensions 2>/dev/null)" ]
+}
+
+@test "a non-extracted extra source cannot follow a symlinked parent directory either" {
+  mkdir -p "$T/outside" "$T/up/ext-1.0/vendor"
+  rm -rf "$T/up/ext-1.0/sql"
+  ln -s ../../../outside "$T/up/ext-1.0/vendor/up"
+  ln -s vendor/up "$T/up/ext-1.0/sql"
+  tar -C "$T/up" -czf "$T/ext.tar.gz" ext-1.0
+  sed -i "s/sha256: $SHA}/sha256: $(sha256sum "$T/ext.tar.gz" | cut -d' ' -f1)}/" "$T/m.yaml"
+  run build a --get_sources=1
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"leaves the source tree"* ]]
+  [ -z "$(ls -A "$T/outside")" ]
+}
+
+@test "install_component is re-checked by the builder: shell or make syntax is rejected" {
+  sed -i 's/    install_component: h3-pg/    install_component: "x; touch \/tmp\/pwned"/' "$T/m.yaml"
+  run build cm --get_sources=1
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"cm v17: invalid install_component 'x; touch /tmp/pwned'"* ]]
+  sed -i 's/    install_component: .*/    install_component: "$(shell id)"/' "$T/m.yaml"
+  run build cm --get_sources=1
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"invalid install_component"* ]]
+}
+
+@test "build_jobs outside 1-64 is rejected by the builder, like the validator" {
+  local j
+  for j in 0 65 007x; do
+    sed -i "s/    build_jobs: .*/    build_jobs: $j/" "$T/m.yaml"
+    run build rj --get_sources=1
+    [ "$status" -ne 0 ]
+    [[ "$output" == *"rj v17: invalid build_jobs '$j' (an integer 1-64)"* ]]
+  done
+  sed -i "s/    build_jobs: .*/    build_jobs: 64/" "$T/m.yaml"
+  deb_run rj
+  grep -q -- ' -j64\b' "$T/rec"
+}
+
+# add_copyright_extra NAME YAML-LINES -> appends a copyright_extra list to entry NAME
+add_copyright_extra() {
+  local tmp
+  tmp="$(mktemp)"
+  awk -v n="  $1:" -v add="$2" '{ print } $0 == n { print add }' "$T/m.yaml" >"$tmp"
+  mv "$tmp" "$T/m.yaml"
+}
+
+@test "copyright_extra: one DEP-5 stanza per bundled component before debian/*, each license text once" {
+  add_copyright_extra b '    copyright_extra:
+      - files: vendor/zlib/*
+        copyright: ["Copyright (c) 1995 Z Author", "Copyright (c) 1996 Z Two"]
+        license: BSD-3-Clause
+      - files: neon-externals/x.zip neon-externals/y.zip
+        copyright: ["Copyright (c) 2001 X"]
+        license: MIT'
+  render b
+  c="$T/debian/copyright"
+  [ "$(awk 'BEGIN { RS = "" } /^Files: / { split($0, l, "\n"); print l[1] }' "$c" | paste -sd'|')" = \
+    "Files: *|Files: vendor/zlib/*|Files: neon-externals/x.zip neon-externals/y.zip|Files: debian/*" ]
+  [ "$(awk 'BEGIN { RS = "" } /^Files: vendor\/zlib\/\*\n/' "$c")" = "$(printf '%s\n' 'Files: vendor/zlib/*' \
+    'Copyright: Copyright (c) 1995 Z Author' '           Copyright (c) 1996 Z Two' 'License: BSD-3-Clause')" ]
+  [ "$(copyright_stanzas "$c" | paste -sd,)" = "MIT,BSD-3-Clause,PostgreSQL" ]
+  [ "$(grep -c '@[A-Z_]*@' "$c")" -eq 0 ]
+  ! grep -q '^$' <(tail -n 1 "$c")
+}
+
+@test "copyright_extra: per_major replaces the list; an entry without it renders as before" {
+  add_copyright_extra cm '    copyright_extra:
+      - {files: "a/*", copyright: ["Copyright (c) A"], license: MIT}'
+  sed -i 's|      "16": {cmake_args: "-DONLY16=1"}|      "16": {cmake_args: "-DONLY16=1", copyright_extra: [{files: "b/*", copyright: ["Copyright (c) B"], license: GPL-2+}]}|' "$T/m.yaml"
+  WORKDIR="$W" PG_MAJOR=16 EXT_NAME=cm
+  # shellcheck source=../../extensions/extension_builder.sh
+  source "$B"
+  init_names
+  load_entry
+  render_debian "$T/debian"
+  grep -qx 'Files: b/\*' "$T/debian/copyright"
+  ! grep -qx 'Files: a/\*' "$T/debian/copyright"
+  [ "$(copyright_stanzas "$T/debian/copyright" | paste -sd,)" = "MIT,GPL-2+,PostgreSQL" ]
+}
+
+@test "copyright_extra: the builder rejects an unknown license, unsafe files and e-mail holders" {
+  add_copyright_extra b '    copyright_extra:
+      - {files: "v/*", copyright: ["Copyright (c) V"], license: WTFPL}'
+  run build b --get_sources=1
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"b v17: copyright_extra license 'WTFPL' has no text in"* ]]
+  sed -i 's|license: WTFPL|license: MIT|; s|files: "v/\*"|files: "v/$(shell id)"|' "$T/m.yaml"
+  run build b --get_sources=1
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"b v17: invalid copyright_extra files 'v/\$(shell id)'"* ]]
+  sed -i 's|files: "v/$(shell id)"|files: "debian/*"|' "$T/m.yaml"
+  run build b --get_sources=1
+  [[ "$output" == *"invalid copyright_extra files 'debian/*'"* ]]
+  sed -i 's|files: "debian/\*"|files: "v/*"|; s|\["Copyright (c) V"\]|["V <v@example.invalid>"]|' "$T/m.yaml"
+  run build b --get_sources=1
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"invalid copyright line"* ]]
+}
+
+@test "real rdkit entry: copyright lists RDKit and every bundled component with its license text" {
+  local nn c
+  export EXT_MANIFEST="$ROOT/common/extensions.yaml" EXT_OVERRIDES_DIR="$ROOT/extensions/overrides"
+  # shellcheck source=../../extensions/extension_builder.sh
+  source "$B"
+  for nn in 14 17; do
+    rm -rf "$T/debian"
+    WORKDIR="$W" PG_MAJOR="$nn" EXT_NAME=rdkit
+    init_names
+    load_entry
+    render_debian "$T/debian"
+    c="$T/debian/copyright"
+    grep -q '^Copyright: Copyright (c) 2006-2015, Rational Discovery LLC' "$c"
+    grep -qx 'Files: neon-externals/INCHI-1-SRC.zip' "$c"
+    grep -qx 'Copyright: Copyright (C) IUPAC and InChI Trust' "$c"
+    grep -qx 'Files: neon-externals/AvalonToolkit_2.0.5-pre.3.tar.gz' "$c"
+    grep -qx 'Copyright: Copyright 2001-2011 Novartis Pharma AG. All rights reserved.' "$c"
+    grep -qx 'Files: External/CoordGen/coordgen/\*' "$c"
+    grep -qx 'Copyright: Copyright (c) 2017, Schrödinger, Inc.' "$c"
+    grep -qx 'Files: External/CoordGen/maeparser/\*' "$c"
+    grep -qx 'Copyright: Copyright 2017 Schrödinger, LLC' "$c"
+    grep -q '^ IUPAC/InChI Trust InChI Licence No. 1.0' "$c"
+    grep -q 'NOVARTIS PHARMA AG' "$c"
+  done
+  # 2024.09.1 (17) also bundles pubchem-align3d
+  grep -qx 'Files: neon-externals/27f063f.tar.gz' "$c"
+  grep -q '^ This software/database is a "United States Government Work"' "$c"
+  [ "$(copyright_stanzas "$c" | paste -sd,)" = \
+    "BSD-3-Clause,IUPAC-InChI-Trust-1.0+,BSD-3-Clause-Novartis,MIT,public-domain-NCBI,BSL-1.0,PostgreSQL" ]
+}

@@ -103,7 +103,12 @@ load_entry() {
     pgxs | cmake | autotools) ;;
     *) ext_die "unsupported type '$TYPE' (pgxs, cmake or autotools)" ;;
   esac
-  [[ -z "$BUILD_JOBS" || "$BUILD_JOBS" =~ ^[0-9]+$ ]] || ext_die "invalid build_jobs '$BUILD_JOBS'"
+  # Same range as the validator: -j0 would mean "no limit" to some tools.
+  [[ -z "$BUILD_JOBS" || ("$BUILD_JOBS" =~ ^[1-9][0-9]?$ && "$BUILD_JOBS" -le 64) ]] ||
+    ext_die "invalid build_jobs '$BUILD_JOBS' (an integer 1-64)"
+  # install_component lands verbatim in debian/rules (cmake --install --component).
+  d="$(entry_field '.install_component // empty')"
+  [[ -z "$d" || "$d" =~ ^[A-Za-z0-9_.-]+$ ]] || ext_die "invalid install_component '$d'"
   [[ "$VERSION" =~ ^[0-9][A-Za-z0-9.+~]*$ ]] || ext_die "invalid version '$VERSION'"
   [[ "$RELEASE" =~ ^[0-9]+$ ]] || ext_die "invalid release '$RELEASE'"
   [[ "$DEB_ARCH" == all || "$DEB_ARCH" == any ]] || ext_die "arch must be all or any, got '$DEB_ARCH'"
@@ -114,7 +119,8 @@ load_entry() {
     ext_die "copyright is required: a non-empty list of the upstream holder lines"
   while IFS= read -r d; do
     [[ -n "$d" && "$d" != *@* ]] || ext_die "invalid copyright line '$d' (non-empty, no e-mail addresses)"
-  done < <(entry_field '.copyright[] | tostring | gsub("[\r\n]"; " ")')
+  done < <(entry_field '(.copyright[], (.copyright_extra // [])[].copyright[]?) | tostring | gsub("[\r\n]"; " ")')
+  check_copyright_extra
   for d in "${CONTROLS[@]}"; do
     [[ "$d" =~ ^[A-Za-z0-9_-]+$ ]] || ext_die "invalid control name '$d'"
   done
@@ -136,6 +142,25 @@ load_entry() {
   for n in $(entry_field '(.depends // [])[]'); do
     ext_pkg_name "$EXT_MANIFEST" "$n" >/dev/null || ext_die "unknown dependency '$n'"
   done
+}
+
+# check_copyright_extra -> dies unless every copyright_extra stanza has a non-empty holder
+# list, a license with a text in LICENSE_DIR and Files patterns (source paths or globs, space
+# separated) that are not "*", not under debian/ and without .. (they land in debian/copyright).
+check_copyright_extra() {
+  local files lic n w
+  local -a words=()
+  while IFS=$'\x1f' read -r files lic n; do
+    [[ "$files" =~ ^[A-Za-z0-9_.+*/-]+( [A-Za-z0-9_.+*/-]+)*$ ]] || ext_die "invalid copyright_extra files '$files'"
+    read -r -a words <<<"$files"
+    for w in "${words[@]}"; do
+      [[ "$w" != "*" && "$w" != debian/* && ! "$w" =~ (^|/)\.\.(/|$) ]] || ext_die "invalid copyright_extra files '$files'"
+    done
+    [[ "$lic" =~ ^[A-Za-z0-9][A-Za-z0-9.+-]*$ && -f "$LICENSE_DIR/$lic" ]] ||
+      ext_die "copyright_extra license '$lic' has no text in $LICENSE_DIR"
+    [[ "$n" -gt 0 ]] || ext_die "copyright_extra '$files' needs a non-empty copyright list"
+  done < <(entry_field '(.copyright_extra // [])[] | [(.files | tostring | gsub("[\t\r\n]"; " ")),
+    (.license | tostring), (.copyright | if type == "array" then length else 0 end | tostring)] | join("\u001f")')
 }
 
 # check_build_args -> dies unless the effective (merged) cmake_args and configure_args use
@@ -275,6 +300,13 @@ check_extracted_links() {
   if [[ -n "$l" ]]; then printf '%s\n' "${l#"$dir"/}"; return 1; fi
 }
 
+# check_dest_in_stage STAGE DEST -> dies unless STAGE/DEST, with every symlink already on the
+# way resolved (realpath -m: the main tarball is extracted without member checks and may plant
+# one), stays below STAGE
+check_dest_in_stage() {
+  case "$(realpath -m -- "$1/$2")/" in "$(realpath "$1")"/?*) ;; *) ext_die "extra source dest $2 leaves the source tree" ;; esac
+}
+
 # extract_extra TARBALL URL STAGE DEST -> unpacks TARBALL (top level stripped) into STAGE/DEST,
 # which must not exist yet or be an empty directory. Listing checks first; then the tree is
 # extracted into a fresh directory in STAGE and every symlink is verified physically, before
@@ -286,7 +318,7 @@ extract_extra() {
   local -A link_raw=()
   check_tar_members "$file" "$url"
   out="$stage/$dest"
-  case "$(realpath -m -- "$out")/" in "$(realpath "$stage")"/?*) ;; *) ext_die "extra source dest $dest leaves the source tree" ;; esac
+  check_dest_in_stage "$stage" "$dest"
   if [[ -L "$out" || (-e "$out" && ! -d "$out") ]] || { [[ -d "$out" ]] && [[ -n "$(ls -A "$out")" ]]; }; then
     ext_die "extra source dest $dest already exists"
   fi
@@ -379,7 +411,9 @@ get_sources() {
       extract_extra "$file" "$url" "$stage" "$dest"
       rm -f "$file"
     else
+      check_dest_in_stage "$stage" "$dest"
       mkdir -p "$stage/$(dirname "$dest")"
+      check_dest_in_stage "$stage" "$dest"
       mv -f "$file" "$stage/$dest"
     fi
   done
@@ -443,15 +477,29 @@ homepage_line() {
   fi
 }
 
-# append_license_texts FILE -> the standalone License stanzas of the debian
-# copyright: the entry's license, then PostgreSQL (debian/*) unless the same
+# append_license_texts FILE -> the standalone License stanzas of the debian copyright, each
+# name once: the entry's license, the copyright_extra licenses in order, then PostgreSQL
+# (debian/*)
 append_license_texts() {
-  local f="$1" l names=("$LICENSE")
-  [[ "$LICENSE" == PostgreSQL ]] || names+=(PostgreSQL)
-  for l in "${names[@]}"; do
+  local f="$1" l
+  local -A seen=()
+  while IFS= read -r l; do
+    [[ -z "${seen[$l]:-}" ]] || continue
+    seen[$l]=1
     printf '\nLicense: %s\n' "$l" >>"$f"
     cat "$LICENSE_DIR/$l" >>"$f"
-  done
+  done < <(printf '%s\n' "$LICENSE"; entry_field '(.copyright_extra // [])[].license'; printf 'PostgreSQL\n')
+}
+
+# fill_copyright_extra FILE -> replaces the "@COPYRIGHT_EXTRA@" line with one Files stanza per
+# copyright_extra item (bundled third-party code), or drops it when there are none
+fill_copyright_extra() {
+  local f="$1" stanzas
+  stanzas="$(entry_field '(.copyright_extra // [])[] | "\nFiles: \(.files)\n"
+    + (.copyright | to_entries | map((if .key == 0 then "Copyright: " else "           " end) + .value) | join("\n"))
+    + "\nLicense: \(.license)"')"
+  EXTRA="$stanzas" awk '$0 == "@COPYRIGHT_EXTRA@" { if (ENVIRON["EXTRA"] != "") print ENVIRON["EXTRA"]; next } { print }' "$f" >"$f.new"
+  mv -f "$f.new" "$f"
 }
 
 # fill_copyright_holders FILE -> replaces the "Copyright: @COPYRIGHT@" line
@@ -503,6 +551,7 @@ render_debian() {
   rm -f "$tmp/control.in"
   mv "$tmp/copyright.in" "$tmp/copyright"
   fill_copyright_holders "$tmp/copyright"
+  fill_copyright_extra "$tmp/copyright"
   append_license_texts "$tmp/copyright"
   mv "$tmp/lintian-overrides.in" "$tmp/$PRODUCT.lintian-overrides"
   if [[ -d "$EXT_OVERRIDES_DIR/$EXT_NAME/debian" ]]; then

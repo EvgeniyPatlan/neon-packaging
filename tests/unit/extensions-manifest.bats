@@ -33,7 +33,9 @@ setup() {
     bad-control:control bad-preload:test.preload \
     cmake-args-on-pgxs:cmake_args bad-cmake-args-charset:cmake_args bad-build-jobs-0:build_jobs \
     bad-build-jobs-65:build_jobs bad-control-list-empty:control bad-control-list-dup:control \
-    bad-control-list-item:control per-major-bad-field:per_major.17.build_depends; do
+    bad-control-list-item:control per-major-bad-field:per_major.17.build_depends \
+    bad-copyright-extra-license:copyright_extra bad-copyright-extra-files:copyright_extra \
+    bad-copyright-extra-extra-key:copyright_extra; do
     f="${pair%%:*}"
     field="${pair##*:}"
     run ext_validate "$FX/$f.yaml"
@@ -342,6 +344,8 @@ setup() {
     # no other major's prefix, and nothing the cmake template already passes
     ! grep -qE "/opt/neon/v(1[^${nn: -1}]|[^1])" <<<"$args"
     ! grep -qE -- '-DCMAKE_BUILD_TYPE|-DPostgreSQL_CONFIG|-GNinja' <<<"$args"
+    # the cartridge is installed by a cp script, so cmake never strips the build-tree RPATH
+    [[ " $args " == *" -DCMAKE_SKIP_RPATH=ON "* ]]
   done
   for nn in 14 15 16; do
     run ext_entry_json "$M" rdkit "$nn"
@@ -362,6 +366,29 @@ setup() {
   [[ " $args " == *' -DFETCHCONTENT_FULLY_DISCONNECTED=ON -DFETCHCONTENT_SOURCE_DIR_CATCH2=$(CURDIR)/External/catch2 '* ]]
   [ "$(jq -r '.extra_sources | map(.dest + " " + (.extract // false | tostring)) | join(",")' <<<"$output")" = \
     "neon-externals/INCHI-1-SRC.zip false,neon-externals/AvalonToolkit_2.0.5-pre.3.tar.gz false,neon-externals/27f063f.tar.gz false,External/CoordGen/maeparser true,External/CoordGen/coordgen true,External/catch2 true" ]
+  # debian/copyright names every statically linked or bundled component
+  [ "$(jq -r '.copyright_extra | map(.files + "=" + .license) | join(",")' <<<"$output")" = \
+    "neon-externals/INCHI-1-SRC.zip=IUPAC-InChI-Trust-1.0+,neon-externals/AvalonToolkit_2.0.5-pre.3.tar.gz=BSD-3-Clause-Novartis,External/CoordGen/coordgen/*=BSD-3-Clause,External/CoordGen/maeparser/*=MIT,neon-externals/27f063f.tar.gz=public-domain-NCBI,External/catch2/*=BSL-1.0" ]
+  for nn in 14 15 16; do
+    run ext_entry_json "$M" rdkit "$nn"
+    [ "$(jq -r '.copyright_extra | map(.files + "=" + .license) | join(",")' <<<"$output")" = \
+      "neon-externals/INCHI-1-SRC.zip=IUPAC-InChI-Trust-1.0+,neon-externals/AvalonToolkit_2.0.5-pre.3.tar.gz=BSD-3-Clause-Novartis,External/CoordGen/coordgen/*=BSD-3-Clause,External/CoordGen/maeparser/*=MIT,External/catch/catch/*=BSL-1.0" ]
+  done
+}
+
+@test "copyright_extra: a list of {files, copyright, license} stanzas; per_major replaces it" {
+  run ext_validate "$FX/per-major-copyright-extra.yaml"
+  [ "$status" -eq 0 ]
+  run ext_entry_json "$FX/per-major-copyright-extra.yaml" a 14
+  [ "$(jq -c '.copyright_extra | map(.files)' <<<"$output")" = '["old/*"]' ]
+  run ext_entry_json "$FX/per-major-copyright-extra.yaml" a 17
+  [ "$(jq -c '.copyright_extra | map(.files)' <<<"$output")" = '["vendor/* neon-externals/v.zip"]' ]
+  run ext_validate "$FX/bad-copyright-extra-license.yaml"
+  [[ "$output" == *'copyright_extra[0].license: "WTFPL" has no text in extensions/templates/licenses'* ]]
+  run ext_validate "$FX/bad-copyright-extra-files.yaml"
+  [[ "$output" == *'copyright_extra[0].files: '* ]]
+  run ext_validate "$FX/bad-copyright-extra-extra-key.yaml"
+  [[ "$output" == *'copyright_extra[0].url: unknown field'* ]]
 }
 
 @test "every override patch is listed by its entry and starts with a header saying why" {

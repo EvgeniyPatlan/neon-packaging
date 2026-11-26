@@ -5,6 +5,7 @@ Source: @SOURCE_URL@
 Files: *
 Copyright: @COPYRIGHT@
 License: @LICENSE@
+@COPYRIGHT_EXTRA@
 
 Files: debian/*
 Copyright: 2026, Neon Packaging
