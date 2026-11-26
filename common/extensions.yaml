@@ -500,3 +500,75 @@ extensions:
     depends: [pgaudit]
     test:
       preload: "pgaudit,pgauditlogtofile"
+
+  postgis:
+    # One package with all seven controls (upstream compute ships them together). The
+    # loaders and man pages stay, under /opt/neon/vNN/{bin,share/man/man1}.
+    # Base values are the newest major; every major is listed explicitly below.
+    version: "3.5.0"
+    source:
+      url: https://download.osgeo.org/postgis/source/postgis-3.5.0.tar.gz
+      sha256: ca698a22cc2b2b3467ac4e063b43a28413f3004ddd505bdccdd74c56a647f510
+    license: GPL-2+
+    copyright:
+      - "Copyright (C) 2001-2006 Refractions Research Inc."
+      - "Copyright (C) 2011-2013 Regents of the University of California"
+    type: autotools
+    pg_majors: [14, 15, 16, 17]
+    per_major:
+      14:
+        version: "3.3.3"
+        source:
+          url: https://download.osgeo.org/postgis/source/postgis-3.3.3.tar.gz
+          sha256: 74eb356e3f85f14233791013360881b6748f78081cc688ff9d6f0f673a762d13
+        patches:
+          - overrides/postgis/patches/postgis-3.3-restore-script-executable.patch
+      15:
+        version: "3.3.3"
+        source:
+          url: https://download.osgeo.org/postgis/source/postgis-3.3.3.tar.gz
+          sha256: 74eb356e3f85f14233791013360881b6748f78081cc688ff9d6f0f673a762d13
+        patches:
+          - overrides/postgis/patches/postgis-3.3-restore-script-executable.patch
+      16:
+        version: "3.3.3"
+        source:
+          url: https://download.osgeo.org/postgis/source/postgis-3.3.3.tar.gz
+          sha256: 74eb356e3f85f14233791013360881b6748f78081cc688ff9d6f0f673a762d13
+        patches:
+          - overrides/postgis/patches/postgis-3.3-restore-script-executable.patch
+      17:
+        version: "3.5.0"
+        source:
+          url: https://download.osgeo.org/postgis/source/postgis-3.5.0.tar.gz
+          sha256: ca698a22cc2b2b3467ac4e063b43a28413f3004ddd505bdccdd74c56a647f510
+    control:
+      - postgis
+      - postgis_raster
+      - postgis_topology
+      - postgis_sfcgal
+      - postgis_tiger_geocoder
+      - address_standardizer
+      - address_standardizer_data_us
+    must_have: true
+    trusted: true
+    # Upstream runs ./autogen.sh on the release tarball too (autoconf, automake, libtool
+    # and pkg-config come with autogen: true).
+    autogen: true
+    # Deviates from upstream: trixie's SFCGAL 2.0.0 (libsfcgal-dev) instead of the
+    # pinned SFCGAL 1.3.10 (14-16) / 1.4.1 (17), which both fail against CGAL 6.
+    # Regression output of the SFCGAL functions may differ from upstream's.
+    configure_args: --with-sfcgal=/usr/bin/sfcgal-config
+    # libxml2-dev comes with neon-postgresql-NN-dev; libcgal-dev with libsfcgal-dev.
+    build_depends:
+      - flex
+      - bison
+      - xsltproc
+      - libgeos-dev
+      - libproj-dev
+      - libgdal-dev
+      - libjson-c-dev
+      - libprotobuf-c-dev
+      - protobuf-c-compiler
+      - libpcre2-dev
+      - libsfcgal-dev

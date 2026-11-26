@@ -256,16 +256,38 @@ setup() {
   done
 }
 
-@test "the real manifest plans the 23 batch (a) extensions; must_have is exactly the four" {
+@test "the real manifest plans the 23 batch (a) extensions and postgis; must_have is exactly the five" {
   run ext_plan "$M" all
   [ "$status" -eq 0 ]
-  [ "${#lines[@]}" -eq 23 ]
-  [ "$(awk -F'\t' '$5 == 1 { print $1 }' <<<"$output" | LC_ALL=C sort | paste -sd,)" = "pg_cron,pg_partman,pgaudit,pgvector" ]
+  [ "${#lines[@]}" -eq 24 ]
+  [ "$(awk -F'\t' '$5 == 1 { print $1 }' <<<"$output" | LC_ALL=C sort | paste -sd,)" = "pg_cron,pg_partman,pgaudit,pgvector,postgis" ]
   # pgauditlogtofile comes after the pgaudit it depends on
   [ "$(grep -nP '^pgaudit\t' <<<"$output" | cut -d: -f1)" -lt "$(grep -nP '^pgauditlogtofile\t' <<<"$output" | cut -d: -f1)" ]
   run ext_entry_hashes "$M" all
-  # 22 x 4 majors + online_advisor on 17 only
-  [ "${#lines[@]}" -eq 89 ]
+  # 23 x 4 majors + online_advisor on 17 only
+  [ "${#lines[@]}" -eq 93 ]
+}
+
+@test "the real manifest: postgis is one autotools package with seven controls, 3.3.3 on 14-16 and 3.5.0 on 17" {
+  local nn bd
+  run ext_plan "$M" all
+  [ "$(awk -F'\t' '$1 == "postgis" { print $2 "|" $3 "|" $6 }' <<<"$output")" = \
+    "postgis|14 15 16 17|postgis,postgis_raster,postgis_topology,postgis_sfcgal,postgis_tiger_geocoder,address_standardizer,address_standardizer_data_us" ]
+  for nn in 14 15 16; do
+    run ext_entry_json "$M" postgis "$nn"
+    [ "$(jq -r '.version + " " + .source.url' <<<"$output")" = "3.3.3 https://download.osgeo.org/postgis/source/postgis-3.3.3.tar.gz" ]
+    [ "$(jq -r '.patches | join(",")' <<<"$output")" = "overrides/postgis/patches/postgis-3.3-restore-script-executable.patch" ]
+  done
+  run ext_entry_json "$M" postgis 17
+  [ "$(jq -r '.version + " " + .source.url' <<<"$output")" = "3.5.0 https://download.osgeo.org/postgis/source/postgis-3.5.0.tar.gz" ]
+  [ "$(jq -r '.patches // [] | length' <<<"$output")" = 0 ]
+  [ "$(jq -r '[.type, .autogen, .trusted, .license, .configure_args] | join(" ")' <<<"$output")" = \
+    "autotools true true GPL-2+ --with-sfcgal=/usr/bin/sfcgal-config" ]
+  # autoconf, automake, libtool and pkg-config come from autogen: true; libxml2-dev from -dev
+  bd="$(jq -r '.build_depends[]' <<<"$output")"
+  grep -qx libsfcgal-dev <<<"$bd"
+  run grep -xE 'autoconf|automake|libtool|pkg-config|libxml2-dev|libcgal-dev' <<<"$bd"
+  [ "$status" -eq 1 ]
 }
 
 @test "every override patch is listed by its entry and starts with a header saying why" {

@@ -1,0 +1,36 @@
+Description: install postgis_restore.pl as an executable script
+ PostGIS 3.3.3 lists utils/postgis_restore.pl as PGXS DATA_built, so it is
+ installed 0644 into share/postgresql/contrib/postgis-3.3/ although it is a
+ perl script with a shebang; its SCRIPTS_built line comes after
+ include $(PGXS) and has no effect. lintian flags script-not-executable (W).
+ Install it to the same place with INSTALL_SCRIPT instead. 3.5.0 (v17)
+ installs it as bin/postgis_restore and does not need this; drop the patch
+ with 3.3.3.
+Forwarded: not-needed
+
+--- a/utils/Makefile.in
++++ b/utils/Makefile.in
+@@ -18,8 +18,8 @@
+ MODULE_doc=postgis-@POSTGIS_MAJOR_VERSION@.@POSTGIS_MINOR_VERSION@
+ MODULEDIR=contrib/$(MODULE_doc)
+ 
+-# Files to be copied to the contrib/ directory
+-DATA_built=postgis_restore.pl
++# Copied to the contrib/ directory by install-restore below (as a script)
++EXTRA_CLEAN = postgis_restore.pl
+ 
+ # PGXS information
+ PG_CONFIG := @PG_CONFIG@
+@@ -76,6 +76,12 @@
+ 	sed 's,@SRID_MAXIMUM@,$(SRID_MAXIMUM),g;s,@SRID_USER_MAXIMUM@,$(SRID_USER_MAXIMUM),' $< >$@
+ 	chmod +x $@
+ 
++install: install-restore
++install-restore: postgis_restore.pl
++	$(MKDIR_P) '$(DESTDIR)$(datadir)/$(MODULEDIR)'
++	$(INSTALL_SCRIPT) postgis_restore.pl '$(DESTDIR)$(datadir)/$(MODULEDIR)/'
++.PHONY: install-restore
++
+ distclean: clean
+ 	rm -f Makefile
+ 

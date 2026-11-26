@@ -309,6 +309,48 @@ add_multi_control() {
   [ -f "$(deb_of pg_cron 17)" ]
 }
 
+# postgis (must-have, seven controls) with h3-pg and pgrouting depending on it
+add_postgis_stack() {
+  local t=$'\t' n nn
+  {
+    echo "postgis${t}postgis${t}14 15 16 17${t}-${t}1${t}postgis,postgis_raster,postgis_topology,postgis_sfcgal,postgis_tiger_geocoder,address_standardizer,address_standardizer_data_us${t}-${t}-"
+    echo "h3-pg${t}h3-pg${t}14 15 16 17${t}postgis${t}0${t}h3,h3_postgis${t}-${t}-"
+    echo "pgrouting${t}pgrouting${t}14 15 16 17${t}postgis${t}0${t}pgrouting${t}-${t}-"
+  } >>"$T/plan.tsv"
+  for n in postgis h3-pg pgrouting; do
+    for nn in 14 15 16 17; do echo "$n${t}$nn${t}h-$n-$nn" >>"$T/hashes.tsv"; done
+  done
+}
+
+@test "postgis failing on 14 only: 15-17 still build, the stage dies naming postgis v14, dependents are depends gaps" {
+  add_postgis_stack
+  echo "postgis 14 deb" >"$T/failspec"
+  run_ext
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"must-have extension(s) failed: postgis v14 (fake deb failure of postgis v14)"* ]]
+  [ ! -e "$B/.stamps/extensions" ]
+  # the other majors were tried and built
+  for nn in 15 16 17; do
+    grep -q "^batch $nn deb .*postgis" "$T/calls"
+    for n in postgis h3-pg pgrouting; do
+      [ -f "$(deb_of "$n" "$nn")" ]
+      [ -f "$B/.stamps/ext/$n-$nn" ]
+    done
+  done
+  # on 14 nothing of the stack is left behind; the dependents are depends gaps
+  for n in postgis h3-pg pgrouting; do
+    [ ! -e "$(deb_of "$n" 14)" ]
+    [ ! -e "$B/.stamps/ext/$n-14" ]
+  done
+  grep -qx "$(printf 'h3-pg\t14\tdepends\tdepends on postgis, which failed on v14')" "$B/extensions/known_gaps.tsv"
+  grep -qx "$(printf 'pgrouting\t14\tdepends\tdepends on postgis, which failed on v14')" "$B/extensions/known_gaps.tsv"
+  # postgis itself is a must-have: never a known gap
+  run grep -c '^postgis' "$B/extensions/known_gaps.tsv"
+  [ "$output" = 0 ]
+  run grep -E '^(h3-pg|pgrouting)[[:space:]]+1[5-7]' "$B/extensions/known_gaps.tsv"
+  [ "$status" -eq 1 ]
+}
+
 @test "a re-run after a must-have failure rebuilds only the failed pair" {
   echo "pg_cron 15 deb" >"$T/failspec"
   run_ext --pg_majors=15,17

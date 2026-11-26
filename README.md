@@ -8,7 +8,7 @@ What you get:
 - `neon-postgresql-{14,15,16,17}`, `-dev`, `-neon` (Neon's Postgres extensions) and `-walredo`
   packages, installed under `/opt/neon/vNN`.
 - `neon-storage`, `neon-compute-tools` and `neon-local-tools`, installed under `/opt/neon/bin`.
-- Third-party extension packages `neon-postgresql-NN-<ext>` (23 pgxs extensions, 89 debs across
+- Third-party extension packages `neon-postgresql-NN-<ext>` (23 pgxs extensions and postgis, 93 debs across
   majors 14-17), built from the manifest `common/extensions.yaml`.
 - A storage image (`<prefix>/neon`) and one compute image per major (`<prefix>/compute-node-vNN`).
 - JUnit results for the three test levels and a `build-manifest.json` (with the `extensions` built
