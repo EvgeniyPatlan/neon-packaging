@@ -242,3 +242,105 @@ CTL
   run builder_usage
   [[ "$output" == *--name=* ]]
 }
+
+# mkbin DIR PACKAGE VERSION -> a real binary deb in DIR
+mkbin() {
+  local pkg="$T/pkg-$2"
+  mkdir -p "$pkg/DEBIAN" "$1"
+  printf 'Package: %s\nVersion: %s\nArchitecture: all\nMaintainer: T <t@localhost>\nDescription: test\n' \
+    "$2" "$3" >"$pkg/DEBIAN/control"
+  dpkg-deb --build "$pkg" "$1/${2}_${3#*:}_all.deb" >/dev/null
+}
+
+# mksrc DIR SOURCE VERSION BINARY... -> SOURCE_VERSION.dsc listing a real orig
+# and debian tarball in DIR (Binary: folded over two lines when there are several)
+mksrc() {
+  local dir="$1" src="$2" ver="$3" up f
+  shift 3
+  up="${ver%-*}"
+  mkdir -p "$dir"
+  echo "orig $src" >"$dir/${src}_${up}.orig.tar.gz"
+  echo "deb $src" >"$dir/${src}_${ver}.debian.tar.xz"
+  {
+    printf 'Format: 3.0 (quilt)\nSource: %s\n' "$src"
+    if (($# > 1)); then printf 'Binary: %s,\n %s\n' "$1" "${*:2}"; else printf 'Binary: %s\n' "$1"; fi
+    printf 'Architecture: any\nVersion: %s\n' "$ver"
+    printf 'Maintainer: T <t@localhost>\nFiles:\n'
+    for f in "${src}_${up}.orig.tar.gz" "${src}_${ver}.debian.tar.xz"; do
+      printf ' %s %s %s\n' "$(md5sum <"$dir/$f" | cut -d' ' -f1)" "$(stat -c %s "$dir/$f")" "$f"
+    done
+  } >"$dir/${src}_${ver}.dsc"
+}
+
+@test "refresh_local_repo publishes the source package of each shipped binary" {
+  mkbin "$T/deb" neon-tools 1:0.5-1.trixie
+  mkbin "$T/deb" neon-other 1:0.5-1.trixie
+  mksrc "$T/source_deb" neon 0.5-1 neon-other neon-tools
+  refresh_local_repo "$T/deb" "$T/repo"
+  [ -f "$T/repo/neon_0.5-1.dsc" ]
+  [ -f "$T/repo/neon_0.5.orig.tar.gz" ]
+  [ -f "$T/repo/neon_0.5-1.debian.tar.xz" ]
+  zcat "$T/repo/Sources.gz" | grep -q '^Package: neon$'
+}
+
+@test "refresh_local_repo defaults the source dir to source_deb next to the deb dir, or takes one" {
+  mkbin "$T/b/deb" neon-tools 0.5-1.trixie
+  mksrc "$T/elsewhere" neon 0.5-1 neon-tools
+  refresh_local_repo "$T/b/deb" "$T/b/repo" 2>/dev/null
+  [ ! -e "$T/b/repo/neon_0.5-1.dsc" ]
+  refresh_local_repo "$T/b/deb" "$T/b/repo" "$T/elsewhere"
+  [ -f "$T/b/repo/neon_0.5-1.dsc" ]
+}
+
+@test "refresh_local_repo leaves out and prunes source packages no shipped binary comes from" {
+  mkbin "$T/deb" neon-tools 1:0.5-1.trixie
+  mksrc "$T/source_deb" neon 0.5-1 neon-tools
+  mksrc "$T/source_deb" dropped 2.0-1 dropped-bin
+  mksrc "$T/repo" gone 3.0-1 gone-bin
+  refresh_local_repo "$T/deb" "$T/repo"
+  [ -f "$T/repo/neon_0.5-1.dsc" ]
+  [ ! -e "$T/repo/dropped_2.0-1.dsc" ]
+  [ ! -e "$T/repo/dropped_2.0.orig.tar.gz" ]
+  [ ! -e "$T/repo/gone_3.0-1.dsc" ]
+  [ ! -e "$T/repo/gone_3.0.orig.tar.gz" ]
+  [ ! -e "$T/repo/gone_3.0-1.debian.tar.xz" ]
+  ! zcat "$T/repo/Sources.gz" | grep -q '^Package: \(dropped\|gone\)$'
+}
+
+@test "refresh_local_repo skips a source package whose version is not the binary's" {
+  mkbin "$T/deb" neon-tools 1:0.5-10.trixie
+  mksrc "$T/source_deb" neon 0.5-1 neon-tools
+  run refresh_local_repo "$T/deb" "$T/repo"
+  [ "$status" -eq 0 ]
+  [ ! -e "$T/repo/neon_0.5-1.dsc" ]
+  [[ "$output" == *"no source package for neon-tools 1:0.5-10.trixie"* ]]
+}
+
+@test "refresh_local_repo keeps the repo's source package of a repo-only binary" {
+  mkbin "$T/repo" hand-dev 1.0-1.trixie
+  mksrc "$T/repo" hand 1.0-1 hand-dev
+  mkdir -p "$T/deb"
+  run refresh_local_repo "$T/deb" "$T/repo"
+  [ "$status" -eq 0 ]
+  [ -f "$T/repo/hand_1.0-1.dsc" ]
+  [ -f "$T/repo/hand_1.0.orig.tar.gz" ]
+  [[ "$output" != *"no source package"* ]]
+}
+
+@test "refresh_local_repo fails when a dsc lists a file that is missing" {
+  mkbin "$T/deb" neon-tools 0.5-1.trixie
+  mksrc "$T/source_deb" neon 0.5-1 neon-tools
+  rm "$T/source_deb/neon_0.5.orig.tar.gz"
+  run refresh_local_repo "$T/deb" "$T/repo"
+  [ "$status" -ne 0 ]
+}
+
+@test "refresh_local_repo fails and keeps the repo's sources when the Packages index fails" {
+  mkbin "$T/deb" neon-tools 0.5-1.trixie
+  mksrc "$T/source_deb" neon 0.5-1 neon-tools
+  refresh_local_repo "$T/deb" "$T/repo"
+  apt-ftparchive() { [[ "$1" != packages ]]; }
+  run refresh_local_repo "$T/deb" "$T/repo"
+  [ "$status" -ne 0 ]
+  [ -f "$T/repo/neon_0.5-1.dsc" ]
+}

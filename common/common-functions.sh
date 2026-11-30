@@ -5,6 +5,7 @@
 _timestamp() { date -u +%Y-%m-%dT%H:%M:%SZ; }
 
 log_info() { printf '[%s] INFO: %s\n' "$(_timestamp)" "$*" >&2; }
+log_warn() { printf '[%s] WARN: %s\n' "$(_timestamp)" "$*" >&2; }
 log_error() { printf '[%s] ERROR: %s\n' "$(_timestamp)" "$*" >&2; }
 
 die() {
@@ -171,16 +172,71 @@ prune_repo_to_match() {
   done
 }
 
-# refresh_local_repo DEBDIR REPODIR -> copies DEBDIR's debs into REPODIR and
-# regenerates Packages. Debs only in REPODIR stay (by-hand builds keep the
-# -dev debs there); build-all.sh mirrors deb/ with prune_repo_to_match.
+# refresh_local_repo DEBDIR REPODIR [SRCDIR] -> copies DEBDIR's debs into
+# REPODIR and regenerates Packages, then publishes the binaries' source packages
+# (SRCDIR, default DEBDIR's sibling source_deb) with a Sources index. Debs only
+# in REPODIR stay (by-hand builds keep the -dev debs there); build-all.sh
+# mirrors deb/ with prune_repo_to_match.
 refresh_local_repo() {
-  local debdir="$1" repodir="$2" f
+  local debdir="$1" repodir="$2" srcdir="${3:-$(dirname "$1")/source_deb}" f
   mkdir -p "$repodir"
   for f in "$debdir"/*.deb; do
     [[ -e "$f" ]] && cp -f "$f" "$repodir/"
   done
-  (cd "$repodir" && apt-ftparchive packages . >Packages && gzip -9nkf Packages)
+  (cd "$repodir" && apt-ftparchive packages . >Packages && gzip -9nkf Packages) || return 1
+  publish_sources "$srcdir" "$repodir"
+}
+
+# dsc_field DSC FIELD -> the field's value, continuation lines joined by spaces
+dsc_field() {
+  awk -v f="$2:" '$1 == f { sub(/^[^:]*:[ ]*/, ""); v = $0; on = 1; next }
+    on && /^[ \t]/ { v = v " " $0; next } { on = 0 } END { print v }' "$1"
+}
+
+# dsc_files DSC -> DSC's own name and every file its Files: section lists
+dsc_files() {
+  printf '%s\n' "${1##*/}"
+  awk '/^Files:/ { on = 1; next } /^[^ \t]/ { on = 0 } on && NF == 3 { print $3 }' "$1"
+}
+
+# dsc_ships DSC PKGVERS -> the binaries of DSC, one per line, that PKGVERS
+# ("package version" lines) holds at DSC's version (the binary version minus
+# its epoch is the source version, or that plus a ".<suffix>" like .trixie).
+dsc_ships() {
+  local bins
+  bins="$(dsc_field "$1" Binary | tr ',' ' ')"
+  awk -v ver="$(dsc_field "$1" Version)" -v bins="$bins" '
+    BEGIN { n = split(bins, b, " "); for (i = 1; i <= n; i++) want[b[i]] = 1 }
+    { v = $2; sub(/^[0-9]+:/, "", v)
+      if (($1 in want) && (v == ver || index(v, ver ".") == 1)) print $1 }' <<<"$2"
+}
+
+# publish_sources SRCDIR REPODIR -> leaves in REPODIR exactly the source
+# packages of the binaries its Packages lists (SRCDIR's copy first, else the one
+# already in REPODIR), warns for a binary without one, regenerates Sources.
+publish_sources() {
+  local srcdir="$1" repodir="$2" pkgvers="" dsc f bin
+  local -A keep=() covered=()
+  [[ ! -f "$repodir/Packages" ]] ||
+    pkgvers="$(awk '/^Package:/ { p = $2 } /^Version:/ { print p, $2 }' "$repodir/Packages")"
+  for dsc in "$srcdir"/*.dsc "$repodir"/*.dsc; do
+    [[ -e "$dsc" && -z "${keep[${dsc##*/}]:-}" ]] || continue
+    bin="$(dsc_ships "$dsc" "$pkgvers")"
+    [[ -n "$bin" ]] || continue
+    while IFS= read -r f; do covered["$f"]=1; done <<<"$bin"
+    while IFS= read -r f; do
+      keep["$f"]=1
+      [[ "$dsc" -ef "$repodir/${dsc##*/}" ]] || cp -f "${dsc%/*}/$f" "$repodir/" || return 1
+    done < <(dsc_files "$dsc")
+  done
+  for f in "$repodir"/*.dsc "$repodir"/*.orig.tar.* "$repodir"/*.orig-*.tar.* "$repodir"/*.debian.tar.*; do
+    [[ ! -e "$f" || -n "${keep[${f##*/}]:-}" ]] || rm -f "$f"
+  done
+  while read -r bin f; do
+    [[ -z "$bin" || "$bin" == *-dbgsym || -n "${covered[$bin]:-}" ]] ||
+      log_warn "no source package for $bin $f in $srcdir"
+  done <<<"$pkgvers"
+  (cd "$repodir" && apt-ftparchive sources . >Sources && gzip -9nkf Sources)
 }
 
 enable_local_repo() {

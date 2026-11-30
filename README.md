@@ -128,7 +128,8 @@ Under `$BUILDDIR` (everything is owned by the invoking host user):
 source_tarball/   source tarballs
 source_deb/       .dsc and source packages (Postgres, Neon and one per extension and major)
 deb/              binary .deb files (including -dbgsym), extensions as neon-postgresql-NN-<pkg>
-repo/             flat apt repo (Packages, Packages.gz) used by later stages and the images
+repo/             flat apt repo: the debs (Packages, Packages.gz) used by later stages and the images,
+                  plus the source package of every deb in it (Sources, Sources.gz)
 images/           <name>_<version>.tar.zst and .tag for the storage and compute images
 logs/             one log per stage (<stage>.log), logs/ext/<name>-NN-<phase>.log per extension,
                   plus logs/level2 and logs/level3 on failure
@@ -405,7 +406,15 @@ stamps and resume behavior as a local run.
   recorded by any stamp (debs from before stamps existed, a hand-built deb, a stage that failed
   halfway) are never touched, so a build dir that predates this behavior may still hold old versions;
   remove them by hand or use a clean build dir. Source packages and tarballs in `build/source_deb`
-  and `build/source_tarball`, logs, deps images and caches are not pruned.
+  and `build/source_tarball`, logs, deps images and caches are not pruned; `build/repo` does prune
+  its source packages, keeping exactly those of the debs it holds (`publish_sources`).
+- Distribute `build/repo` whole, sources included. Several binaries statically link third-party
+  code whose licence asks for the corresponding source (rdkit bundles InChI, whose licence is
+  LGPL-style); each source package carries that code in its orig tarball, with the vendored
+  extra sources. Use the repo with `deb [trusted=yes] file:/path/to/repo ./` and
+  `deb-src [trusted=yes] file:/path/to/repo ./`, then `apt-get source neon-postgresql-17-rdkit`.
+  A deb whose source package is missing (version mismatch, by-hand build) is logged as
+  `WARN: no source package for <pkg> <version>` and does not fail the stage.
 - The compute image `ENTRYPOINT` has no default `-b`; a standalone `docker run` must pass
   `-b /opt/neon/vNN/bin/postgres` (compose does).
 - The manifest records the builder image tag, not its digest.
