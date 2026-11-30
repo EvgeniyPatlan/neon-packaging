@@ -316,6 +316,17 @@ mksrc() {
   [[ "$output" == *"no source package for neon-tools 1:0.5-10.trixie"* ]]
 }
 
+@test "refresh_local_repo warns per version of a binary, not per binary" {
+  mkbin "$T/deb" neon-tools 1:0.4-1.trixie
+  mkbin "$T/deb" neon-tools 1:0.5-1.trixie
+  mksrc "$T/source_deb" neon 0.5-1 neon-tools
+  run refresh_local_repo "$T/deb" "$T/repo"
+  [ "$status" -eq 0 ]
+  [ -f "$T/repo/neon_0.5-1.dsc" ]
+  [[ "$output" == *"no source package for neon-tools 1:0.4-1.trixie"* ]]
+  [[ "$output" != *"no source package for neon-tools 1:0.5-1.trixie"* ]]
+}
+
 @test "refresh_local_repo keeps the repo's source package of a repo-only binary" {
   mkbin "$T/repo" hand-dev 1.0-1.trixie
   mksrc "$T/repo" hand 1.0-1 hand-dev

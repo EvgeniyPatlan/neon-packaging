@@ -199,16 +199,16 @@ dsc_files() {
   awk '/^Files:/ { on = 1; next } /^[^ \t]/ { on = 0 } on && NF == 3 { print $3 }' "$1"
 }
 
-# dsc_ships DSC PKGVERS -> the binaries of DSC, one per line, that PKGVERS
-# ("package version" lines) holds at DSC's version (the binary version minus
-# its epoch is the source version, or that plus a ".<suffix>" like .trixie).
+# dsc_ships DSC PKGVERS -> the PKGVERS lines ("package version") of the binaries
+# of DSC at DSC's version (the binary version minus its epoch is the source
+# version, or that plus a ".<suffix>" like .trixie).
 dsc_ships() {
   local bins
   bins="$(dsc_field "$1" Binary | tr ',' ' ')"
   awk -v ver="$(dsc_field "$1" Version)" -v bins="$bins" '
     BEGIN { n = split(bins, b, " "); for (i = 1; i <= n; i++) want[b[i]] = 1 }
     { v = $2; sub(/^[0-9]+:/, "", v)
-      if (($1 in want) && (v == ver || index(v, ver ".") == 1)) print $1 }' <<<"$2"
+      if (($1 in want) && (v == ver || index(v, ver ".") == 1)) print $1, $2 }' <<<"$2"
 }
 
 # publish_sources SRCDIR REPODIR -> leaves in REPODIR exactly the source
@@ -233,7 +233,7 @@ publish_sources() {
     [[ ! -e "$f" || -n "${keep[${f##*/}]:-}" ]] || rm -f "$f"
   done
   while read -r bin f; do
-    [[ -z "$bin" || "$bin" == *-dbgsym || -n "${covered[$bin]:-}" ]] ||
+    [[ -z "$bin" || "$bin" == *-dbgsym || -n "${covered["$bin $f"]:-}" ]] ||
       log_warn "no source package for $bin $f in $srcdir"
   done <<<"$pkgvers"
   (cd "$repodir" && apt-ftparchive sources . >Sources && gzip -9nkf Sources)
