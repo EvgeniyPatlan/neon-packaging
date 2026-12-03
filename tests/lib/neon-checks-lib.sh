@@ -26,9 +26,20 @@ NC_POETRY_CACHE=/neon/target/poetry-cache
 # tokio-epoll-uring needs the memlock limit, postgres wants a bigger /dev/shm.
 NC_DOCKER_OPTS=(--init --shm-size=512mb --ulimit memlock=67108864:67108864)
 
+# --locked everywhere: the run must not rewrite the clone's Cargo.lock.
 # shellcheck disable=SC2016  # $(nproc) expands in the container
-NC_BUILD_CMD='make -j"$(nproc)" -s BUILD_TYPE=release CARGO_BUILD_FLAGS=--features=testing && ./scripts/pysync'
-NC_NEXTEST_CMD=(cargo nextest run --workspace --release --features testing)
+NC_BUILD_CMD='make -j"$(nproc)" -s BUILD_TYPE=release "CARGO_BUILD_FLAGS=--locked --features=testing" && ./scripts/pysync'
+# nextest as Neon's CI runs it ("Run rust tests" in _build-and-test-locally.yml):
+# retries for flaky tests (NEXTEST_RETRIES=3, set by run_all_cases),
+# LD_LIBRARY_PATH on pg_install/v17/lib, pageserver separately with the
+# tokio-epoll-uring io engine. Both runs always happen; the script fails if
+# either did.
+NC_NEXTEST_ARGS="--workspace --release --locked --features testing"
+NC_NEXTEST_SCRIPT="rc=0
+export LD_LIBRARY_PATH=\"\$(pwd)/pg_install/v17/lib\"
+cargo nextest run $NC_NEXTEST_ARGS -E '!package(pageserver)' || rc=1
+NEON_PAGESERVER_UNIT_TEST_VIRTUAL_FILE_IOENGINE=tokio-epoll-uring cargo nextest run $NC_NEXTEST_ARGS -E 'package(pageserver)' || rc=1
+exit \"\$rc\""
 NC_PG_REGRESS_TEST=test_runner/regress/test_pg_regress.py::test_pg_regress
 
 # neon_checks_expected_cases MAJORS -> case names, one per line
@@ -50,7 +61,7 @@ check_neon_src() {
   local src="$1" majors="$2" want="${3:-}" head nn
   [[ -d "$src" ]] || { echo "no neon source at $src"; return 1; }
   head="$(git -C "$src" rev-parse HEAD 2>/dev/null)" || { echo "$src is not a git clone"; return 1; }
-  if [[ -n "$want" && "$head" != "$want"* ]]; then
+  if [[ -n "$want" && "${head,,}" != "${want,,}"* ]]; then
     echo "neon source $src is at $head, want $want"
     return 1
   fi
@@ -125,9 +136,25 @@ build_neon() {
 run_pg_regress_cases() {
   local nn
   for nn in $1; do
+    # each major starts from an empty test_output, so its evidence is its own
+    [[ -z "${NEON_SRC:-}" ]] || rm -rf "$NEON_SRC/test_output"
     run_case "pg_regress:v$nn" run_in_tools env "DEFAULT_PG_VERSION=$nn" BUILD_TYPE=release \
       ./scripts/pytest "$NC_PG_REGRESS_TEST" -n4 || true
+    save_test_output "pg_regress-v$nn"
   done
+}
+
+# save_test_output NAME -> copies the text evidence of the clone's
+# test_output/ (regression.diffs and .out, logs, stdout/stderr) to
+# NC_LOG_DIR/NAME/, keeping relative paths; data files (page and WAL files)
+# are left out. No-op without NEON_SRC, NC_LOG_DIR or test_output.
+save_test_output() {
+  local src="${NEON_SRC:-}/test_output" dest="${NC_LOG_DIR:-}/$1"
+  [[ -n "${NEON_SRC:-}" && -n "${NC_LOG_DIR:-}" && -d "$src" ]] || return 0
+  mkdir -p "$dest"
+  (cd "$src" && find . -type f \( -name '*.diffs' -o -name '*.out' -o -name '*.log' \
+    -o -name '*.stdout' -o -name '*.stderr' -o -name '*.txt' \) -exec cp --parents {} "$dest/" \;) ||
+    nc_progress "neon-checks: could not save all of $src to $dest"
 }
 
 # run_all_cases MAJORS -> build, nextest, pg_regress per major. A failed
@@ -135,7 +162,7 @@ run_pg_regress_cases() {
 run_all_cases() {
   local nn
   if run_case build build_neon; then
-    run_case nextest run_in_tools "${NC_NEXTEST_CMD[@]}" || true
+    run_case nextest run_in_tools env NEXTEST_RETRIES=3 bash -c "$NC_NEXTEST_SCRIPT" || true
     run_pg_regress_cases "$1"
   else
     emit nextest fail "build failed"

@@ -52,6 +52,10 @@ fake_neon() {
   [[ "$output" == *"pg_regress:v14"*pass* ]]
   [[ "$output" == *"pg_regress:v15"*fail* ]]
   [[ "$output" == *"pg_regress:v16"*pass* ]]
+  # per major, tab delimited: the loose globs above match across lines
+  [[ "$output" == *"@@CASE@@"$'\t'"pg_regress:v14"$'\t'"pass"* ]]
+  [[ "$output" == *"@@CASE@@"$'\t'"pg_regress:v15"$'\t'"fail"$'\t'* ]]
+  [[ "$output" == *"@@CASE@@"$'\t'"pg_regress:v16"$'\t'"pass"* ]]
 }
 
 @test "the cargo cache volume is named by the neon sha" {
@@ -98,6 +102,8 @@ fake_neon() {
   [ "$status" -eq 0 ]
   run check_neon_src "$BATS_TEST_TMPDIR/n" 17 "${sha:0:10}"
   [ "$status" -eq 0 ]
+  run check_neon_src "$BATS_TEST_TMPDIR/n" 17 "${sha^^}"
+  [ "$status" -eq 0 ]
 }
 
 @test "a build failure fails nextest and every pg_regress case without running them" {
@@ -133,9 +139,55 @@ fake_neon() {
   run run_all_cases "16"
   [ "$status" -eq 0 ]
   run cat "$BATS_TEST_TMPDIR/calls"
-  [[ "${lines[0]}" == *'make -j"$(nproc)" -s BUILD_TYPE=release CARGO_BUILD_FLAGS=--features=testing && ./scripts/pysync'* ]]
-  [ "${lines[1]}" = "ran: cargo nextest run --workspace --release --features testing" ]
-  [ "${lines[2]}" = "ran: env DEFAULT_PG_VERSION=16 BUILD_TYPE=release ./scripts/pytest test_runner/regress/test_pg_regress.py::test_pg_regress -n4" ]
+  [[ "${lines[0]}" == *'make -j"$(nproc)" -s BUILD_TYPE=release "CARGO_BUILD_FLAGS=--locked --features=testing" && ./scripts/pysync'* ]]
+  # the nextest script spans several lines
+  [ "${lines[1]}" = "ran: env NEXTEST_RETRIES=3 bash -c rc=0" ]
+  [[ "$output" == *$'\n'"cargo nextest run --workspace --release --locked --features testing -E '!package(pageserver)' || rc=1"$'\n'* ]]
+  [[ "$output" == *$'\n'"NEON_PAGESERVER_UNIT_TEST_VIRTUAL_FILE_IOENGINE=tokio-epoll-uring cargo nextest run --workspace --release --locked --features testing -E 'package(pageserver)' || rc=1"$'\n'* ]]
+  [ "${lines[-1]}" = "ran: env DEFAULT_PG_VERSION=16 BUILD_TYPE=release ./scripts/pytest test_runner/regress/test_pg_regress.py::test_pg_regress -n4" ]
+}
+
+@test "the nextest script runs pageserver tests even when the others fail, and fails if either did" {
+  source "$ROOT/tests/lib/neon-checks-lib.sh"
+  mkdir -p "$BATS_TEST_TMPDIR/bin"
+  # fake cargo: fails for the non-pageserver filter, records every call
+  cat >"$BATS_TEST_TMPDIR/bin/cargo" <<STUB
+#!/bin/bash
+echo "\$* LD=\$LD_LIBRARY_PATH IO=\${NEON_PAGESERVER_UNIT_TEST_VIRTUAL_FILE_IOENGINE:-}" >>"$BATS_TEST_TMPDIR/cargo-calls"
+[[ "\$*" != *'!package(pageserver)'* ]]
+STUB
+  chmod +x "$BATS_TEST_TMPDIR/bin/cargo"
+  PATH="$BATS_TEST_TMPDIR/bin:$PATH" run bash -c "$NC_NEXTEST_SCRIPT"
+  [ "$status" -ne 0 ]
+  run cat "$BATS_TEST_TMPDIR/cargo-calls"
+  [ "${#lines[@]}" -eq 2 ]
+  [[ "${lines[0]}" == *"!package(pageserver)"*"LD=$PWD/pg_install/v17/lib IO=" ]]
+  [[ "${lines[1]}" == *"-E package(pageserver)"*"IO=tokio-epoll-uring" ]]
+}
+
+@test "pg_regress keeps each major's test_output evidence in the log dir, without data files" {
+  source "$ROOT/tests/lib/neon-checks-lib.sh"
+  NEON_SRC="$BATS_TEST_TMPDIR/src"
+  mkdir -p "$NEON_SRC/test_output/stale"
+  run_in_tools() {
+    local nn="${2#DEFAULT_PG_VERSION=}" d="$NEON_SRC/test_output/test_pg_regress[pg$nn]"
+    mkdir -p "$d/regress/data"
+    echo "diff $nn" >"$d/regress/regression.diffs"
+    echo "out $nn" >"$d/regress/regression.out"
+    echo "log $nn" >"$d/pageserver_1.log"
+    echo "x" >"$d/regress/data/000000010000"
+    [[ "$nn" != 15 ]]
+  }
+  run run_pg_regress_cases "14 15"
+  [ "$status" -eq 0 ]
+  local e14="$NC_LOG_DIR/pg_regress-v14/test_pg_regress[pg14]" e15="$NC_LOG_DIR/pg_regress-v15/test_pg_regress[pg15]"
+  [ "$(cat "$e14/regress/regression.diffs")" = "diff 14" ]
+  [ "$(cat "$e15/regress/regression.out")" = "out 15" ]
+  [ -f "$e15/pageserver_1.log" ]
+  [ ! -e "$e14/regress/data/000000010000" ]
+  # each major starts from an empty test_output: no stale or earlier-major dirs
+  [ ! -e "$NC_LOG_DIR/pg_regress-v14/stale" ]
+  [ ! -e "$NC_LOG_DIR/pg_regress-v15/test_pg_regress[pg14]" ]
 }
 
 @test "a failed case keeps its output in the log dir and the tail in the message" {

@@ -386,13 +386,18 @@ tests/neon-checks.sh --neon-src=$HOME/neon --builddir=$PWD/build --majors="14 15
   unless `HEAD` is that commit (a full sha or a prefix of it).
 - Every case runs in Neon's CI image `NEON_BUILD_TOOLS_IMAGE` (`common/versions.sh`), as the host
   user, with the clone at `/neon` and the network on. The cases are `build`
-  (`make BUILD_TYPE=release CARGO_BUILD_FLAGS=--features=testing`, then `./scripts/pysync`),
-  `nextest` (`cargo nextest run --workspace --release --features testing`) and one
-  `pg_regress:vNN` per major (`./scripts/pytest test_runner/regress/test_pg_regress.py::test_pg_regress -n4`
-  with `DEFAULT_PG_VERSION=NN`). A failed build fails the other cases without running them; a
-  failed major does not stop the next one.
+  (`make BUILD_TYPE=release "CARGO_BUILD_FLAGS=--locked --features=testing"`, then
+  `./scripts/pysync`), `nextest` (as Neon's CI: `NEXTEST_RETRIES=3`, `cargo nextest run --workspace
+  --release --locked --features testing` for every package except `pageserver`, then for
+  `pageserver` with the `tokio-epoll-uring` io engine) and one `pg_regress:vNN` per major
+  (`./scripts/pytest test_runner/regress/test_pg_regress.py::test_pg_regress -n4` with
+  `DEFAULT_PG_VERSION=NN`). A failed build fails the other cases without running them; a failed
+  major does not stop the next one. `--locked` keeps the clone's `Cargo.lock` as it is.
 - Results go to `build/test-results/neon-checks.xml` and each case's full output to
-  `build/logs/neon-checks/<case>.log`. The script exits 0 only when every case passed.
+  `build/logs/neon-checks/<case>.log`. After each `pg_regress` case the text files of the clone's
+  `test_output/` (`regression.diffs`, `regression.out`, logs) are copied to
+  `build/logs/neon-checks/pg_regress-vNN/`; `test_output/` is emptied before each major. The
+  script exits 0 only when every case passed.
 - `target/`, the cargo registry and the poetry virtualenv live on the docker volume
   `neon-checks-target-<first 12 chars of the sha>`, kept between runs of that commit; remove it
   with `docker volume rm` when done. The clone gets Neon's usual gitignored outputs (`build/`,
