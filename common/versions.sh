@@ -31,6 +31,11 @@
 : "${L3_MC_IMAGE:=bitnamilegacy/minio-client@sha256:00dcc4e58ada0df45bb7d9ee435af98295f96c27c3c68292ce78ec700a87b511}"
 : "${L3_POSTGRES_IMAGE:=postgres@sha256:aaa10f7ba7328b4a221a6c3184d83eef885bd16bf1f6de864757863156b0a4d1}"
 
+# Neon's own CI image, used by tests/neon-checks.sh to run Neon's nextest and
+# pytest suites against a source clone. Pinned by manifest-list digest
+# (resolved 2026-12-03).
+: "${NEON_BUILD_TOOLS_IMAGE:=ghcr.io/neondatabase/build-tools:pinned-bookworm@sha256:07e617fce699ae4d2fd9b6c46ee2583340fbce4a98c4cedccf04f12d30e63a62}"
+
 export NEON_REPO NEON_BRANCH IMAGE_PREFIX DEB_RELEASE_NEON DEB_RELEASE_PG DEB_RELEASE_EXT MAINTAINER
 export PG_MAJORS RUST_VERSION YQ_VERSION YQ_SHA256 PG_SUBMODULE_URL DEBIAN_IMAGE DEBIAN_SLIM_IMAGE
-export L3_MINIO_IMAGE L3_MC_IMAGE L3_POSTGRES_IMAGE
+export L3_MINIO_IMAGE L3_MC_IMAGE L3_POSTGRES_IMAGE NEON_BUILD_TOOLS_IMAGE
