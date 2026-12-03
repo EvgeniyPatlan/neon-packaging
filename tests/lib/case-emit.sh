@@ -11,10 +11,26 @@ emit() {
   printf '@@CASE@@%s%s%s%s%s%s\n' "$tab" "$1" "$tab" "$2" "$tab" "$msg"
 }
 
-# setup_repo -> apt source for the flat local repo, apt-get update
+# apt_conf_neon -> apt.conf lines for the test containers: gz-only index
+# (the flat repo only has Packages.gz), download retries, bounded timeouts
+apt_conf_neon() {
+  cat <<'CONF'
+Acquire::CompressionTypes::Order { "gz"; };
+Acquire::Retries "5";
+Acquire::http::Timeout "30";
+Acquire::https::Timeout "30";
+CONF
+}
+
+# setup_repo -> apt source for the flat local repo, apt-get update (up to 3
+# attempts, 10 s apart: Acquire::Retries does not cover a failed index lookup)
 setup_repo() {
+  local attempt
   echo "deb [trusted=yes] file:/repo ./" >/etc/apt/sources.list.d/neon-local.list
-  # the flat repo only has Packages.gz; skip probing the other compressions
-  echo 'Acquire::CompressionTypes::Order { "gz"; };' >/etc/apt/apt.conf.d/99neon-local
-  apt-get update -qq >/dev/null
+  apt_conf_neon >/etc/apt/apt.conf.d/99neon-local
+  for attempt in 1 2 3; do
+    apt-get update -qq >/dev/null && return 0
+    [ "$attempt" -lt 3 ] && sleep 10
+  done
+  return 1
 }
