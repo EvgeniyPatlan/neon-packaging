@@ -389,7 +389,10 @@ tests/neon-checks.sh --neon-src=$HOME/neon --builddir=$PWD/build --majors="14 15
   (`make BUILD_TYPE=release "CARGO_BUILD_FLAGS=--locked --features=testing"`, then
   `./scripts/pysync`), `nextest` (as Neon's CI: `NEXTEST_RETRIES=3`, `cargo nextest run --workspace
   --release --locked --features testing` for every package except `pageserver`, then for
-  `pageserver` with the `tokio-epoll-uring` io engine) and one `pg_regress:vNN` per major
+  `pageserver` with the `tokio-epoll-uring` io engine; unlike CI, with `--no-fail-fast` so every
+  failing test is listed, without `test_real_gcs`, which needs a real bucket in `GCS_TEST_BUCKET`,
+  and in a container with `--security-opt seccomp=unconfined`, since Docker's default profile
+  denies io_uring) and one `pg_regress:vNN` per major
   (`./scripts/pytest test_runner/regress/test_pg_regress.py::test_pg_regress -n4` with
   `DEFAULT_PG_VERSION=NN`). A failed build fails the other cases without running them; a failed
   major does not stop the next one. `--locked` keeps the clone's `Cargo.lock` as it is.

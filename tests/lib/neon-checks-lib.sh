@@ -25,6 +25,12 @@ NC_POETRY_CACHE=/neon/target/poetry-cache
 # --init reaps the daemons the tests leave behind, pageserver's
 # tokio-epoll-uring needs the memlock limit, postgres wants a bigger /dev/shm.
 NC_DOCKER_OPTS=(--init --shm-size=512mb --ulimit memlock=67108864:67108864)
+# Extra docker options for one case; run_nextest sets it locally. Docker's
+# default seccomp profile (since 25.0) denies io_uring, so pageserver's
+# tokio-epoll-uring tests abort with EPERM; only the nextest container runs
+# unconfined.
+NC_CASE_DOCKER_OPTS=()
+NC_NEXTEST_DOCKER_OPTS=(--security-opt seccomp=unconfined)
 
 # --locked everywhere: the run must not rewrite the clone's Cargo.lock.
 # shellcheck disable=SC2016  # $(nproc) expands in the container
@@ -33,11 +39,14 @@ NC_BUILD_CMD='make -j"$(nproc)" -s BUILD_TYPE=release "CARGO_BUILD_FLAGS=--locke
 # retries for flaky tests (NEXTEST_RETRIES=3, set by run_all_cases),
 # LD_LIBRARY_PATH on pg_install/v17/lib, pageserver separately with the
 # tokio-epoll-uring io engine. Both runs always happen; the script fails if
-# either did.
-NC_NEXTEST_ARGS="--workspace --release --locked --features testing"
+# either did. Unlike CI: --no-fail-fast, so a baseline lists every failing
+# test, and test_real_gcs is left out: it needs a real bucket
+# (GCS_TEST_BUCKET) and panics without one, where the S3 and Azure suites
+# skip themselves.
+NC_NEXTEST_ARGS="--workspace --release --locked --features testing --no-fail-fast"
 NC_NEXTEST_SCRIPT="rc=0
 export LD_LIBRARY_PATH=\"\$(pwd)/pg_install/v17/lib\"
-cargo nextest run $NC_NEXTEST_ARGS -E '!package(pageserver)' || rc=1
+cargo nextest run $NC_NEXTEST_ARGS -E '!package(pageserver) & !binary(test_real_gcs)' || rc=1
 NEON_PAGESERVER_UNIT_TEST_VIRTUAL_FILE_IOENGINE=tokio-epoll-uring cargo nextest run $NC_NEXTEST_ARGS -E 'package(pageserver)' || rc=1
 exit \"\$rc\""
 NC_PG_REGRESS_TEST=test_runner/regress/test_pg_regress.py::test_pg_regress
@@ -84,7 +93,7 @@ nc_progress() {
 # host user (files in the clone stay the user's), clone at /neon, cache
 # volume at /neon/target. Network stays on: pysync and cargo fetch need it.
 run_in_tools() {
-  docker run --rm --label "$(build_label)" "${NC_DOCKER_OPTS[@]}" \
+  docker run --rm --label "$(build_label)" "${NC_DOCKER_OPTS[@]}" "${NC_CASE_DOCKER_OPTS[@]}" \
     --user "$(id -u):$(id -g)" \
     -v "$NEON_SRC:/neon" -v "$CACHE_VOLUME:/neon/target" -w /neon \
     -e "CARGO_HOME=$NC_CARGO_HOME" -e "POETRY_VIRTUALENVS_PATH=$NC_POETRY_VENVS" \
@@ -127,6 +136,12 @@ run_case() {
   return "$rc"
 }
 
+# run_nextest -> the nextest script in a tools container that may use io_uring
+run_nextest() {
+  local -a NC_CASE_DOCKER_OPTS=("${NC_NEXTEST_DOCKER_OPTS[@]}")
+  run_in_tools env NEXTEST_RETRIES=3 bash -c "$NC_NEXTEST_SCRIPT"
+}
+
 build_neon() {
   prepare_cache_volume && run_in_tools bash -c "$NC_BUILD_CMD"
 }
@@ -162,7 +177,7 @@ save_test_output() {
 run_all_cases() {
   local nn
   if run_case build build_neon; then
-    run_case nextest run_in_tools env NEXTEST_RETRIES=3 bash -c "$NC_NEXTEST_SCRIPT" || true
+    run_case nextest run_nextest || true
     run_pg_regress_cases "$1"
   else
     emit nextest fail "build failed"

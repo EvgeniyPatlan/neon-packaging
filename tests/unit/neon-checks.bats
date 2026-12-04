@@ -142,8 +142,8 @@ fake_neon() {
   [[ "${lines[0]}" == *'make -j"$(nproc)" -s BUILD_TYPE=release "CARGO_BUILD_FLAGS=--locked --features=testing" && ./scripts/pysync'* ]]
   # the nextest script spans several lines
   [ "${lines[1]}" = "ran: env NEXTEST_RETRIES=3 bash -c rc=0" ]
-  [[ "$output" == *$'\n'"cargo nextest run --workspace --release --locked --features testing -E '!package(pageserver)' || rc=1"$'\n'* ]]
-  [[ "$output" == *$'\n'"NEON_PAGESERVER_UNIT_TEST_VIRTUAL_FILE_IOENGINE=tokio-epoll-uring cargo nextest run --workspace --release --locked --features testing -E 'package(pageserver)' || rc=1"$'\n'* ]]
+  [[ "$output" == *$'\n'"cargo nextest run --workspace --release --locked --features testing --no-fail-fast -E '!package(pageserver) & !binary(test_real_gcs)' || rc=1"$'\n'* ]]
+  [[ "$output" == *$'\n'"NEON_PAGESERVER_UNIT_TEST_VIRTUAL_FILE_IOENGINE=tokio-epoll-uring cargo nextest run --workspace --release --locked --features testing --no-fail-fast -E 'package(pageserver)' || rc=1"$'\n'* ]]
   [ "${lines[-1]}" = "ran: env DEFAULT_PG_VERSION=16 BUILD_TYPE=release ./scripts/pytest test_runner/regress/test_pg_regress.py::test_pg_regress -n4" ]
 }
 
@@ -163,6 +163,19 @@ STUB
   [ "${#lines[@]}" -eq 2 ]
   [[ "${lines[0]}" == *"!package(pageserver)"*"LD=$PWD/pg_install/v17/lib IO=" ]]
   [[ "${lines[1]}" == *"-E package(pageserver)"*"IO=tokio-epoll-uring" ]]
+}
+
+@test "only the nextest container may use io_uring (seccomp unconfined)" {
+  source "$ROOT/tests/lib/neon-checks-lib.sh"
+  prepare_cache_volume() { :; }
+  NEON_SRC=/n CACHE_VOLUME=v NEON_BUILD_TOOLS_IMAGE=img
+  docker() { printf 'docker %s\n' "$*" >>"$BATS_TEST_TMPDIR/calls"; }
+  run run_all_cases "17"
+  [ "$status" -eq 0 ]
+  run grep -c -- '--security-opt seccomp=unconfined' "$BATS_TEST_TMPDIR/calls"
+  [ "$output" -eq 1 ]
+  run grep -- '--security-opt seccomp=unconfined' "$BATS_TEST_TMPDIR/calls"
+  [[ "$output" == *"NEXTEST_RETRIES=3"* ]]
 }
 
 @test "pg_regress keeps each major's test_output evidence in the log dir, without data files" {
