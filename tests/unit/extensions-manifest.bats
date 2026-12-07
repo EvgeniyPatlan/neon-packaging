@@ -95,6 +95,8 @@ setup() {
   [ "$(jq 'has("per_major")' <<<"$output")" = "false" ]
   run ext_entry_json "$M" pg_hint_plan 17
   [ "$(jq -r .version <<<"$output")" = "1.7.0" ]
+  run ext_entry_json "$M" pg_hint_plan 18
+  [ "$(jq -r .version <<<"$output")" = "1.8.0" ]
 }
 
 @test "ext_entry_json is stable (sorted keys)" {
@@ -108,18 +110,18 @@ setup() {
   [ "$status" -eq 1 ]
 }
 
-@test "ext_plan all lists online_advisor with majors 17 only" {
+@test "ext_plan all lists online_advisor with majors 17 and 18 only" {
   run ext_plan "$M" all
   [ "$status" -eq 0 ]
   local row
   row="$(grep -P '^online_advisor\t' <<<"$output")"
-  [ "$(cut -f3 <<<"$row")" = "17" ]
+  [ "$(cut -f3 <<<"$row")" = "17 18" ]
 }
 
 @test "ext_plan columns, defaults and dash for empty" {
   run ext_plan "$M" pg_hint_plan
   [ "$status" -eq 0 ]
-  [ "$output" = $'pg_hint_plan\tpg-hint-plan\t14 15 16 17\t-\t0\tpg_hint_plan\t-\t-' ]
+  [ "$output" = $'pg_hint_plan\tpg-hint-plan\t14 15 16 17 18\t-\t0\tpg_hint_plan\t-\t-' ]
   run ext_plan "$M" pgvector
   [ "$output" = $'pgvector\tpgvector\t14 15 16 17 18\t-\t1\tvector\t-\t-' ]
 }
@@ -161,6 +163,7 @@ setup() {
   [ "$h14" != "$h17" ]
   if grep -qP '^online_advisor\t16\t' <<<"$output"; then false; fi
   grep -qP '^online_advisor\t17\t' <<<"$output"
+  grep -qP '^online_advisor\t18\t' <<<"$output"
 }
 
 @test "every public function fails loudly on a missing or invalid manifest" {
@@ -266,8 +269,8 @@ setup() {
   # pgauditlogtofile comes after the pgaudit it depends on
   [ "$(grep -nP '^pgaudit\t' <<<"$output" | cut -d: -f1)" -lt "$(grep -nP '^pgauditlogtofile\t' <<<"$output" | cut -d: -f1)" ]
   run ext_entry_hashes "$M" all
-  # 26 x 4 majors + online_advisor on 17 only + the five must-haves on 18
-  [ "${#lines[@]}" -eq 110 ]
+  # 26 x 5 majors + online_advisor on 17 and 18 only
+  [ "${#lines[@]}" -eq 132 ]
 }
 
 @test "the real manifest: postgis is one autotools package with seven controls, 3.3.3 on 14-16, 3.5.0 on 17 and 3.6.4 on 18" {
@@ -297,12 +300,12 @@ setup() {
   local nn
   run ext_plan "$M" all
   [ "$status" -eq 0 ]
-  [ "$(awk -F'\t' '$1 == "h3-pg" { print $2 "|" $3 "|" $4 "|" $5 "|" $6 }' <<<"$output")" = "h3-pg|14 15 16 17|postgis|0|h3,h3_postgis" ]
-  [ "$(awk -F'\t' '$1 == "pgrouting" { print $2 "|" $3 "|" $4 "|" $5 "|" $6 }' <<<"$output")" = "pgrouting|14 15 16 17|postgis|0|pgrouting" ]
+  [ "$(awk -F'\t' '$1 == "h3-pg" { print $2 "|" $3 "|" $4 "|" $5 "|" $6 }' <<<"$output")" = "h3-pg|14 15 16 17 18|postgis|0|h3,h3_postgis" ]
+  [ "$(awk -F'\t' '$1 == "pgrouting" { print $2 "|" $3 "|" $4 "|" $5 "|" $6 }' <<<"$output")" = "pgrouting|14 15 16 17 18|postgis|0|pgrouting" ]
   # both come after the postgis they depend on
   [ "$(grep -nP '^postgis\t' <<<"$output" | cut -d: -f1)" -lt "$(grep -nP '^h3-pg\t' <<<"$output" | cut -d: -f1)" ]
   [ "$(grep -nP '^postgis\t' <<<"$output" | cut -d: -f1)" -lt "$(grep -nP '^pgrouting\t' <<<"$output" | cut -d: -f1)" ]
-  for nn in 14 17; do
+  for nn in 14 17 18; do
     run ext_entry_json "$M" h3-pg "$nn"
     [ "$(jq -r '[.type, .version, .install_component, .trusted, .license] | join(" ")' <<<"$output")" = "cmake 4.1.3 h3-pg true Apache-2.0" ]
     [ "$(jq -r .source.url <<<"$output")" = "https://github.com/postgis/h3-pg/archive/refs/tags/v4.1.3.tar.gz" ]
@@ -317,18 +320,21 @@ setup() {
     [ "$(jq -r '.version + " " + .source.url' <<<"$output")" = "3.4.2 https://github.com/pgRouting/pgrouting/archive/v3.4.2.tar.gz" ]
     [ "$(jq -r '.patches | join(",")' <<<"$output")" = "overrides/pgrouting/patches/pgrouting-3.4.2-gcc14-int-conversion.patch" ]
   done
-  run ext_entry_json "$M" pgrouting 17
-  [ "$(jq -r '.version + " " + .source.url' <<<"$output")" = "3.6.2 https://github.com/pgRouting/pgrouting/archive/v3.6.2.tar.gz" ]
-  [ "$(jq -r '.patches // [] | length' <<<"$output")" = 0 ]
-  [ "$(jq -r '[.type, .trusted, .license, (.build_depends | join(","))] | join(" ")' <<<"$output")" = "cmake true GPL-2+ libboost-dev,libboost-graph-dev" ]
+  for nn in 17 18; do
+    run ext_entry_json "$M" pgrouting "$nn"
+    [ "$(jq -r '.version + " " + .source.url + " " + .source.sha256' <<<"$output")" = \
+      "3.6.2 https://github.com/pgRouting/pgrouting/archive/v3.6.2.tar.gz f4a1ed79d6f714e52548eca3bb8e5593c6745f1bde92eb5fb858efd8984dffa2" ]
+    [ "$(jq -r '.patches // [] | length' <<<"$output")" = 0 ]
+    [ "$(jq -r '[.type, .trusted, .license, (.build_depends | join(","))] | join(" ")' <<<"$output")" = "cmake true GPL-2+ libboost-dev,libboost-graph-dev" ]
+  done
 }
 
 @test "the real manifest: rdkit 2023.03.3 on 14-16 and 2024.09.1 on 17, pgsql component, offline externals" {
   local nn args
   run ext_plan "$M" all
   [ "$status" -eq 0 ]
-  [ "$(awk -F'\t' '$1 == "rdkit" { print $2 "|" $3 "|" $4 "|" $5 "|" $6 }' <<<"$output")" = "rdkit|14 15 16 17|-|0|rdkit" ]
-  for nn in 14 15 16 17; do
+  [ "$(awk -F'\t' '$1 == "rdkit" { print $2 "|" $3 "|" $4 "|" $5 "|" $6 }' <<<"$output")" = "rdkit|14 15 16 17 18|-|0|rdkit" ]
+  for nn in 14 15 16 17 18; do
     run ext_entry_json "$M" rdkit "$nn"
     [ "$status" -eq 0 ]
     [ "$(jq -r '[.type, .install_component, .build_jobs, .trusted, .license] | join(" ")' <<<"$output")" = "cmake pgsql 4 true BSD-3-Clause" ]
@@ -357,6 +363,10 @@ setup() {
     [ "$(jq -r '.extra_sources | map(.dest + " " + (.extract // false | tostring)) | join(",")' <<<"$output")" = \
       "neon-externals/INCHI-1-SRC.zip false,neon-externals/AvalonToolkit_2.0.5-pre.3.tar.gz false,External/CoordGen/maeparser true,External/CoordGen/coordgen true,External/catch/catch true" ]
   done
+  run ext_entry_json "$M" rdkit 18
+  [ "$(jq -r '.version + " " + .source.url + " " + .source.sha256' <<<"$output")" = \
+    "2024.09.1 https://github.com/rdkit/rdkit/archive/refs/tags/Release_2024_09_1.tar.gz 034c00d6e9de323506834da03400761ed8c3721095114369d06805409747a60f" ]
+  [ "$(jq -r '.extra_sources | length' <<<"$output")" = 6 ]
   run ext_entry_json "$M" rdkit 17
   [ "$(jq -r '.version + " " + .source.url + " " + .source.sha256' <<<"$output")" = \
     "2024.09.1 https://github.com/rdkit/rdkit/archive/refs/tags/Release_2024_09_1.tar.gz 034c00d6e9de323506834da03400761ed8c3721095114369d06805409747a60f" ]
@@ -463,10 +473,11 @@ setup() {
   [ "${all[*]}" = "pgjwt:all pgtap:all" ]
 }
 
-@test "the real manifest: the five must-haves build for 14-18 and no other entry lists 18" {
+@test "the real manifest: every entry lists 18 (no 18 gaps in the manifest) and the five must-haves build for 14-18" {
   run ext_plan "$M" all
   [ "$status" -eq 0 ]
-  [ "$(awk -F'\t' '$3 ~ /18/ { print $1 }' <<<"$output" | LC_ALL=C sort | paste -sd,)" = "pg_cron,pg_partman,pgaudit,pgvector,postgis" ]
+  [ "$(awk -F'\t' '$3 !~ /(^| )18( |$)/ { print $1 }' <<<"$output" | paste -sd,)" = "" ]
+  [ "$(awk -F'\t' '$3 ~ /(^| )18( |$)/' <<<"$output" | wc -l)" -eq 27 ]
   [ "$(awk -F'\t' '$5 == 1 { print $3 }' <<<"$output" | sort -u)" = "14 15 16 17 18" ]
 }
 
@@ -522,4 +533,57 @@ setup() {
     "3.6.4 https://download.osgeo.org/postgis/source/postgis-3.6.4.tar.gz ed8dc6679f1e06f7b113592b04cde2a7e00f1b1e681294c8ca2204058990cec6" ]
   [ "$(jq -r .configure_args <<<"$output")" = "--with-sfcgal=/usr/bin/sfcgal-config LDFLAGS=-Wl,-z,relro,-rpath,/opt/neon/v18/lib" ]
   [ "$(jq -r '.patches // [] | length' <<<"$output")" = 0 ]
+}
+
+@test "the real manifest: 18 pins for the seven extensions that need a newer release; 14-17 stay as v0.3.1" {
+  local row name v14 v18 url sha nn i vs
+  # name | 14,15,16,17 versions (- = not built) | 18 version | 18 source url | 18 sha256
+  for row in \
+    "pg_hint_plan|1.4.1,1.5.0,1.6.0,1.7.0|1.8.0|https://github.com/ossc-db/pg_hint_plan/archive/refs/tags/REL18_1_8_0.tar.gz|c3d8aa1e468b6b8371fb09d971152b9ac1610118fbd0c76c7e308e88a1cc0ef7" \
+    "online_advisor|-,-,-,1.0|1.0+gite24652f|https://github.com/knizhnik/online_advisor/archive/e24652f824ffac872141634394ea76320fbae4f0.tar.gz|1894289954e3d2ed1a5e4058126e3bd30f96d2c93b92665e0f8d2b81bee6ba46" \
+    "hypopg|1.4.1,1.4.1,1.4.1,1.4.1|1.4.3|https://github.com/HypoPG/hypopg/archive/refs/tags/1.4.3.tar.gz|498a961d88cf37057fd9e98027d06fe805c8959d51895c3d9b94c9eb4e14f706" \
+    "rum|1.3+gitcb1edff,1.3+gitcb1edff,1.3+gitcb1edff,1.3+gitcb1edff|1.3.15|https://github.com/postgrespro/rum/archive/refs/tags/1.3.15.tar.gz|e79b3a67df9821bc0d86fd463dac7249f1729d9dd04f77db767e2815098247b8" \
+    "plpgsql_check|2.7.11,2.7.11,2.7.11,2.7.11|2.8.11|https://github.com/okbob/plpgsql_check/archive/refs/tags/v2.8.11.tar.gz|de01ebd2e87a064418c453a74dafb43c2d41acbecdfd80c78cb5b6a95b834d27" \
+    "pg_ivm|1.9,1.9,1.9,1.9|1.12|https://github.com/sraoss/pg_ivm/archive/refs/tags/v1.12.tar.gz|29ecb5754e2507bac95210ac7e9a29869471f1b8c9872acfd3786f4666c0fbf3" \
+    "wal2json|2.6,2.6,2.6,2.6|2.7|https://github.com/eulerto/wal2json/archive/refs/tags/wal2json_2_7.tar.gz|e6c12d02dc32e4d610dce33ee52ea85a54e12a563e79c4844508b6c061ff07a1"; do
+    IFS='|' read -r name v14 v18 url sha <<<"$row"
+    IFS=, read -r -a vs <<<"$v14"
+    i=0
+    for nn in 14 15 16 17; do
+      run ext_entry_json "$M" "$name" "$nn"
+      if [[ "${vs[$i]}" == "-" ]]; then
+        [ "$status" -eq 1 ]
+      else
+        [ "$status" -eq 0 ]
+        [ "$(jq -r .version <<<"$output")" = "${vs[$i]}" ]
+      fi
+      i=$((i + 1))
+    done
+    run ext_entry_json "$M" "$name" 18
+    [ "$status" -eq 0 ]
+    [ "$(jq -r '.version + " " + .source.url + " " + .source.sha256' <<<"$output")" = "$v18 $url $sha" ]
+    [ "$(jq 'has("per_major")' <<<"$output")" = "false" ]
+  done
+}
+
+@test "the real manifest: rum on 18 takes the 1.3.15 release with the same neon patch as 14-17" {
+  run ext_entry_json "$M" rum 18
+  [ "$(jq -r '.patches | join(",")' <<<"$output")" = "compute/patches/rum.patch" ]
+  [ "$(jq -r '.copyright[0]' <<<"$output")" = "Portions Copyright (c) 2015-2025, Postgres Professional" ]
+  run ext_entry_json "$M" rum 17
+  [ "$(jq -r '.patches | join(",")' <<<"$output")" = "compute/patches/rum.patch" ]
+  [ "$(jq -r '.copyright[0]' <<<"$output")" = "Portions Copyright (c) 2015-2019, Postgres Professional" ]
+}
+
+@test "the real manifest: the other 15 entries take the same version, sha256 and license on 18 as on 17" {
+  local n a b
+  for n in pgjwt pg_hashids pgtap ip4r prefix hll pg_uuidv7 pg_roaringbitmap pg_semver postgresql-unit \
+    pg_repack pgauditlogtofile h3-pg pgrouting rdkit; do
+    run ext_entry_json "$M" "$n" 17
+    a="$(jq -cS '[.version, .source, .license, .copyright, .patches, .extra_sources, .type]' <<<"$output")"
+    run ext_entry_json "$M" "$n" 18
+    [ "$status" -eq 0 ]
+    b="$(jq -cS '[.version, .source, .license, .copyright, .patches, .extra_sources, .type]' <<<"$output")"
+    [ "$a" = "$b" ]
+  done
 }

@@ -10,7 +10,7 @@ What you get:
 - `neon-storage`, `neon-compute-tools` and `neon-local-tools`, installed under `/opt/neon/bin`.
 - Third-party extension packages `neon-postgresql-NN-<ext>`, built from the manifest
   `common/extensions.yaml`: 23 pgxs extensions, postgis (autotools), and h3-pg, pgrouting and
-  rdkit (cmake). That is 105 debs across majors 14-17.
+  rdkit (cmake). That is 132 debs across majors 14-18 (online_advisor builds for 17 and 18 only).
 - A storage image (`<prefix>/neon`) and one compute image per major (`<prefix>/compute-node-vNN`).
 - JUnit results for the three test levels and a `build-manifest.json` (with the `extensions` built
   and the `known_gaps`).

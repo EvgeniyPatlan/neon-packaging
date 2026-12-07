@@ -83,7 +83,7 @@ extensions:
       - compute/patches/pgvector.patch
 
   pg_hint_plan:
-    # Base values are the newest major; every major is listed explicitly below.
+    # Base values are major 17; every major is listed explicitly below.
     version: "1.7.0"
     source:
       url: https://github.com/ossc-db/pg_hint_plan/archive/refs/tags/REL17_1_7_0.tar.gz
@@ -94,7 +94,7 @@ extensions:
       - "Portions Copyright (c) 1996-2024, PostgreSQL Global Development Group"
       - "Portions Copyright (c) 1994, The Regents of the University of California"
     type: pgxs
-    pg_majors: [14, 15, 16, 17]
+    pg_majors: [14, 15, 16, 17, 18]
     # Upstream's test-only patches (pg_hint_plan_v16/v17.patch) are deliberately not applied.
     per_major:
       14:
@@ -129,6 +129,15 @@ extensions:
         source:
           url: https://github.com/ossc-db/pg_hint_plan/archive/refs/tags/REL17_1_7_0.tar.gz
           sha256: 06dd306328c67a4248f48403c50444f30959fb61ebe963248dbc2afb396fe600
+      18:
+        copyright:
+          - "Copyright (c) 2012-2025, NIPPON TELEGRAPH AND TELEPHONE CORPORATION"
+          - "Portions Copyright (c) 1996-2025, PostgreSQL Global Development Group"
+          - "Portions Copyright (c) 1994, The Regents of the University of California"
+        version: "1.8.0"
+        source:
+          url: https://github.com/ossc-db/pg_hint_plan/archive/refs/tags/REL18_1_8_0.tar.gz
+          sha256: c3d8aa1e468b6b8371fb09d971152b9ac1610118fbd0c76c7e308e88a1cc0ef7
     control: pg_hint_plan
     trusted: true
 
@@ -143,8 +152,17 @@ extensions:
       - "Portions Copyright (c) 1996-2017, PostgreSQL Global Development Group"
       - "Portions Copyright (c) 1994, The Regents of the University of California"
     type: pgxs
-    # Upstream builds it for v17 only.
-    pg_majors: [17]
+    # 1.0 (17) hooks ExecutorStart as returning bool on >= 18, but the PG18 hook returns void
+    # (vendor/postgres-v18 executor.h), so 1.0 does not build there. No release has the fix:
+    # 18 pins upstream's newest commit, which uses the void hook.
+    pg_majors: [17, 18]
+    per_major:
+      18:
+        # Commit-pinned: <control default_version>+git<sha7>.
+        version: "1.0+gite24652f"
+        source:
+          url: https://github.com/knizhnik/online_advisor/archive/e24652f824ffac872141634394ea76320fbae4f0.tar.gz
+          sha256: 1894289954e3d2ed1a5e4058126e3bd30f96d2c93b92665e0f8d2b81bee6ba46
     control: online_advisor
     trusted: true
 
@@ -158,7 +176,7 @@ extensions:
     copyright:
       - "Copyright (c) 2016 Michel Pelletier"
     type: pgxs
-    pg_majors: [14, 15, 16, 17]
+    pg_majors: [14, 15, 16, 17, 18]
     # Pure SQL; its control requires pgcrypto, a contrib in neon-postgresql-NN.
     control: pgjwt
     trusted: true
@@ -174,7 +192,16 @@ extensions:
       - "Portions Copyright (c) 2015-2024, PostgreSQL GLobal Development Group"
       - "Portions Copyright (c) 1994, The Regents of the University of California"
     type: pgxs
-    pg_majors: [14, 15, 16, 17]
+    pg_majors: [14, 15, 16, 17, 18]
+    per_major:
+      18:
+        version: "1.4.3"
+        source:
+          url: https://github.com/HypoPG/hypopg/archive/refs/tags/1.4.3.tar.gz
+          sha256: 498a961d88cf37057fd9e98027d06fe805c8959d51895c3d9b94c9eb4e14f706
+        copyright:
+          - "Portions Copyright (c) 2015-2026, PostgreSQL GLobal Development Group"
+          - "Portions Copyright (c) 1994, The Regents of the University of California"
     control: hypopg
     trusted: true
 
@@ -187,7 +214,7 @@ extensions:
     copyright:
       - "Copyright (c) 2013 Magnus Persson"
     type: pgxs
-    pg_majors: [14, 15, 16, 17]
+    pg_majors: [14, 15, 16, 17, 18]
     control: pg_hashids
     trusted: true
     make_args: USE_PGXS=1
@@ -204,7 +231,17 @@ extensions:
       - "Portions Copyright (c) 1996-2017, PostgreSQL Global Development Group"
       - "Portions Copyright (c) 1994, The Regents of the University of California"
     type: pgxs
-    pg_majors: [14, 15, 16, 17]
+    pg_majors: [14, 15, 16, 17, 18]
+    per_major:
+      18:
+        version: "1.3.15"
+        source:
+          url: https://github.com/postgrespro/rum/archive/refs/tags/1.3.15.tar.gz
+          sha256: e79b3a67df9821bc0d86fd463dac7249f1729d9dd04f77db767e2815098247b8
+        copyright:
+          - "Portions Copyright (c) 2015-2025, Postgres Professional"
+          - "Portions Copyright (c) 1996-2017, PostgreSQL Global Development Group"
+          - "Portions Copyright (c) 1994, The Regents of the University of California"
     control: rum
     trusted: true
     # Required: without it the Makefile builds as an in-tree contrib.
@@ -221,7 +258,7 @@ extensions:
     copyright:
       - "Copyright (c) 2008-2023 David E. Wheeler. Some rights reserved."
     type: pgxs
-    pg_majors: [14, 15, 16, 17]
+    pg_majors: [14, 15, 16, 17, 18]
     control: pgtap
     trusted: true
     # Pure SQL (and plpgsql): no shared object.
@@ -240,7 +277,7 @@ extensions:
       - "Copyright (c) 2003, Steve Atkins"
       - "Copyright (c) 2000-2003, PostgreSQL Global Development Group"
     type: pgxs
-    pg_majors: [14, 15, 16, 17]
+    pg_majors: [14, 15, 16, 17, 18]
     control: ip4r
     trusted: true
 
@@ -253,7 +290,7 @@ extensions:
     copyright:
       - "Copyright (c) 2008-2017, The PostgreSQL Global Development Group"
     type: pgxs
-    pg_majors: [14, 15, 16, 17]
+    pg_majors: [14, 15, 16, 17, 18]
     control: prefix
     trusted: true
 
@@ -266,7 +303,7 @@ extensions:
     copyright:
       - "Copyright 2013 Aggregate Knowledge, Inc."
     type: pgxs
-    pg_majors: [14, 15, 16, 17]
+    pg_majors: [14, 15, 16, 17, 18]
     control: hll
     trusted: true
     # OBJS include src/*.cpp
@@ -281,7 +318,13 @@ extensions:
     copyright:
       - "Copyright (c) Pavel Stehule"
     type: pgxs
-    pg_majors: [14, 15, 16, 17]
+    pg_majors: [14, 15, 16, 17, 18]
+    per_major:
+      18:
+        version: "2.8.11"
+        source:
+          url: https://github.com/okbob/plpgsql_check/archive/refs/tags/v2.8.11.tar.gz
+          sha256: de01ebd2e87a064418c453a74dafb43c2d41acbecdfd80c78cb5b6a95b834d27
     control: plpgsql_check
     trusted: true
     make_args: USE_PGXS=1
@@ -322,7 +365,7 @@ extensions:
     copyright:
       - "fboulnois (upstream maintainer; the sources carry no copyright line)"
     type: pgxs
-    pg_majors: [14, 15, 16, 17]
+    pg_majors: [14, 15, 16, 17, 18]
     control: pg_uuidv7
     trusted: true
 
@@ -335,7 +378,7 @@ extensions:
     copyright:
       - "Chen Huajun (upstream maintainer; the sources carry no copyright line)"
     type: pgxs
-    pg_majors: [14, 15, 16, 17]
+    pg_majors: [14, 15, 16, 17, 18]
     control: roaringbitmap
     trusted: true
 
@@ -349,7 +392,7 @@ extensions:
     copyright:
       - "Copyright (c) 2010-2024 The pg-semver Maintainers: David E. Wheeler, Sam Vilain, Tom Davis, and Xavier Caron."
     type: pgxs
-    pg_majors: [14, 15, 16, 17]
+    pg_majors: [14, 15, 16, 17, 18]
     per_major:
       14:
         copyright:
@@ -385,7 +428,7 @@ extensions:
       - "Copyright (C) 2016-2023 Christoph Berg"
       - "Copyright (C) 1996-2022 Free Software Foundation, Inc. (definitions.units)"
     type: pgxs
-    pg_majors: [14, 15, 16, 17]
+    pg_majors: [14, 15, 16, 17, 18]
     # neon-postgresql-NN-unit, as Debian's postgresql-NN-unit
     package: unit
     control: unit
@@ -403,7 +446,13 @@ extensions:
     copyright:
       - "Copyright (c) 2013-2024, Euler Taveira de Oliveira"
     type: pgxs
-    pg_majors: [14, 15, 16, 17]
+    pg_majors: [14, 15, 16, 17, 18]
+    per_major:
+      18:
+        version: "2.7"
+        source:
+          url: https://github.com/eulerto/wal2json/archive/refs/tags/wal2json_2_7.tar.gz
+          sha256: e6c12d02dc32e4d610dce33ee52ea85a54e12a563e79c4844508b6c061ff07a1
     control: null
     trusted: false
     test:
@@ -419,7 +468,13 @@ extensions:
       - "Portions Copyright (c) 1996-2022, PostgreSQL Global Development Group"
       - "Portions Copyright (c) 2022, IVM Development Group"
     type: pgxs
-    pg_majors: [14, 15, 16, 17]
+    pg_majors: [14, 15, 16, 17, 18]
+    per_major:
+      18:
+        version: "1.12"
+        source:
+          url: https://github.com/sraoss/pg_ivm/archive/refs/tags/v1.12.tar.gz
+          sha256: 29ecb5754e2507bac95210ac7e9a29869471f1b8c9872acfd3786f4666c0fbf3
     control: pg_ivm
     trusted: true
 
@@ -467,7 +522,7 @@ extensions:
       - "Portions Copyright (c) 2011, Itagaki Takahiro"
       - "Portions Copyright (c) 2012-2020, The Reorg Development Team"
     type: pgxs
-    pg_majors: [14, 15, 16, 17]
+    pg_majors: [14, 15, 16, 17, 18]
     # Also installs the pg_repack client into /opt/neon/vNN/bin. Upstream's
     # pg_repack.patch is test-only: not applied.
     control: pg_repack
@@ -542,7 +597,7 @@ extensions:
       - "Portions Copyright (c) 1996-2021, The PostgreSQL Global Development Group"
       - "Portions Copyright (c) 1994, The Regents of the University of California"
     type: pgxs
-    pg_majors: [14, 15, 16, 17]
+    pg_majors: [14, 15, 16, 17, 18]
     control: pgauditlogtofile
     trusted: false
     make_args: USE_PGXS=1
@@ -661,7 +716,7 @@ extensions:
       - "Copyright 2018-2023 Bytes & Brains"
       - "Copyright 2016-2018, 2020-2022 Uber Technologies, Inc."
     type: cmake
-    pg_majors: [14, 15, 16, 17]
+    pg_majors: [14, 15, 16, 17, 18]
     cmake_args: -DFETCHCONTENT_FULLY_DISCONNECTED=ON -DFETCHCONTENT_SOURCE_DIR_H3=$(CURDIR)/third_party/h3
     install_component: h3-pg
     control:
@@ -683,7 +738,7 @@ extensions:
     copyright:
       - "Copyright (c) 2015 pgRouting developers"
     type: cmake
-    pg_majors: [14, 15, 16, 17]
+    pg_majors: [14, 15, 16, 17, 18]
     per_major:
       # 3.4.2 fails with gcc 14 (-Wint-conversion is an error); the patch drops the two
       # DatumGetCString() wrappers around SPI_getvalue().
@@ -709,6 +764,11 @@ extensions:
         patches:
           - overrides/pgrouting/patches/pgrouting-3.4.2-gcc14-int-conversion.patch
       17:
+        version: "3.6.2"
+        source:
+          url: https://github.com/pgRouting/pgrouting/archive/v3.6.2.tar.gz
+          sha256: f4a1ed79d6f714e52548eca3bb8e5593c6745f1bde92eb5fb858efd8984dffa2
+      18:
         version: "3.6.2"
         source:
           url: https://github.com/pgRouting/pgrouting/archive/v3.6.2.tar.gz
@@ -791,7 +851,7 @@ extensions:
         copyright: ["Copyright Catch2 Authors"]
         license: BSL-1.0
     type: cmake
-    pg_majors: [14, 15, 16, 17]
+    pg_majors: [14, 15, 16, 17, 18]
     # Upstream compute's cmake line, minus what the cmake template already passes
     # (-GNinja, CMAKE_BUILD_TYPE=Release, PostgreSQL_CONFIG). RDKit's find_package(PostgreSQL)
     # does not ask pg_config, so the PostgreSQL_* paths are pg_config's values for the major.
@@ -1030,6 +1090,35 @@ extensions:
           -DINCHI_URL=file://$(CURDIR)/neon-externals/INCHI-1-SRC.zip
           -DAVALONTOOLS_URL=file://$(CURDIR)/neon-externals/AvalonToolkit_2.0.5-pre.3.tar.gz
           -DCMAKE_C_FLAGS_INIT=-Wno-error=int-conversion
+      18:
+        cmake_args: >-
+          -DRDK_BUILD_CAIRO_SUPPORT=OFF
+          -DRDK_BUILD_INCHI_SUPPORT=ON
+          -DRDK_BUILD_AVALON_SUPPORT=ON
+          -DRDK_BUILD_PYTHON_WRAPPERS=OFF
+          -DRDK_BUILD_DESCRIPTORS3D=OFF
+          -DRDK_BUILD_FREESASA_SUPPORT=OFF
+          -DRDK_BUILD_COORDGEN_SUPPORT=ON
+          -DRDK_BUILD_MOLINTERCHANGE_SUPPORT=OFF
+          -DRDK_BUILD_YAEHMOP_SUPPORT=OFF
+          -DRDK_BUILD_STRUCTCHECKER_SUPPORT=OFF
+          -DRDK_TEST_MULTITHREADED=OFF
+          -DRDK_BUILD_CPP_TESTS=OFF
+          -DRDK_USE_URF=OFF
+          -DRDK_BUILD_PGSQL=ON
+          -DRDK_PGSQL_STATIC=ON
+          -DCMAKE_SKIP_RPATH=ON
+          -DPostgreSQL_INCLUDE_DIR=/opt/neon/v18/include
+          -DPostgreSQL_TYPE_INCLUDE_DIR=/opt/neon/v18/include/postgresql/server
+          -DPostgreSQL_LIBRARY_DIR=/opt/neon/v18/lib
+          -DRDK_INSTALL_INTREE=OFF
+          -DRDK_INSTALL_COMIC_FONTS=OFF
+          -DRDK_BUILD_FREETYPE_SUPPORT=OFF
+          -DINCHI_URL=file://$(CURDIR)/neon-externals/INCHI-1-SRC.zip
+          -DAVALONTOOLS_URL=file://$(CURDIR)/neon-externals/AvalonToolkit_2.0.5-pre.3.tar.gz
+          -DPUBCHEMSHAPE_URL=file://$(CURDIR)/neon-externals/27f063f.tar.gz
+          -DFETCHCONTENT_FULLY_DISCONNECTED=ON
+          -DFETCHCONTENT_SOURCE_DIR_CATCH2=$(CURDIR)/External/catch2
     install_component: pgsql
     # ~0.8 GB per compiler job: cap the parallelism instead of using every CPU.
     build_jobs: 4
