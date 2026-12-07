@@ -4,7 +4,7 @@
 ARG DEBIAN_SLIM_IMAGE=debian:trixie-slim
 FROM ${DEBIAN_SLIM_IMAGE}
 
-ARG PG_MAJORS="14 15 16 17"
+ARG PG_MAJORS="14 15 16 17 18"
 ENV DEBIAN_FRONTEND=noninteractive
 
 # The repo is bind-mounted, so no deb lands in a layer; at most the empty mount

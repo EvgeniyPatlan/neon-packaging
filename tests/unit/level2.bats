@@ -26,9 +26,9 @@ load_container() { source "$ROOT/tests/lib/level2-container.sh"; }
 @test "level2_ports gives distinct non-overlapping ports per major" {
   load_container
   local all="" nn
-  for nn in 14 15 16 17; do all+=" $(level2_ports "$nn")"; done
-  [ "$(tr ' ' '\n' <<<"$all" | grep -c .)" -eq 24 ]
-  [ "$(tr ' ' '\n' <<<"$all" | grep . | sort -u | wc -l)" -eq 24 ]
+  for nn in 14 15 16 17 18; do all+=" $(level2_ports "$nn")"; done
+  [ "$(tr ' ' '\n' <<<"$all" | grep -c .)" -eq 30 ]
+  [ "$(tr ' ' '\n' <<<"$all" | grep . | sort -u | wc -l)" -eq 30 ]
 }
 
 @test "expected cases cover the stack and every step per major" {

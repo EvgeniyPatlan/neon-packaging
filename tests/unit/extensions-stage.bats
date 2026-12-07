@@ -325,7 +325,7 @@ add_postgis_stack() {
 @test "postgis failing on 14 only: 15-17 still build, the stage dies naming postgis v14, dependents are depends gaps" {
   add_postgis_stack
   echo "postgis 14 deb" >"$T/failspec"
-  run_ext
+  run_ext --pg_majors=14,15,16,17
   [ "$status" -ne 0 ]
   [[ "$output" == *"must-have extension(s) failed: postgis v14 (fake deb failure of postgis v14)"* ]]
   [ ! -e "$B/.stamps/extensions" ]

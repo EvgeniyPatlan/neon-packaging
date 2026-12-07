@@ -3,14 +3,14 @@
 # Every variable can be overridden from the environment.
 
 : "${NEON_REPO:=https://github.com/EvgeniyPatlan/neon.git}"
-: "${NEON_BRANCH:=main}"
+: "${NEON_BRANCH:=pg18-pg19}"
 : "${IMAGE_PREFIX:=neon-packaging}"
 : "${DEB_RELEASE_NEON:=1}"
 : "${DEB_RELEASE_PG:=1}"
 : "${DEB_RELEASE_EXT:=1}"
 : "${MAINTAINER:=Evgeniy Patlan <evgeniy.patlan@percona.com>}"
 
-: "${PG_MAJORS:=14 15 16 17}"
+: "${PG_MAJORS:=14 15 16 17 18}"
 : "${RUST_VERSION:=1.88.0}"
 
 # mikefarah/yq, used inside the builder and tools images only. YQ_SHA256 is
@@ -18,7 +18,7 @@
 # order given by `checksums_hashes_order`).
 : "${YQ_VERSION:=v4.44.3}"
 : "${YQ_SHA256:=a2c097180dd884a8d50c956ee16a9cec070f30a7947cf4ebf87d5f36213e9ed7}"
-: "${PG_SUBMODULE_URL:=https://github.com/neondatabase/postgres.git}"
+: "${PG_SUBMODULE_URL:=https://github.com/EvgeniyPatlan/postgres.git}"
 
 # Base images pinned by manifest-list digest (resolved 2026-11-25).
 : "${DEBIAN_IMAGE:=debian:trixie@sha256:3cda3ca472ce45507a5109c6a3907093e24d9ae67d55954c9a07a45665dafba2}"
