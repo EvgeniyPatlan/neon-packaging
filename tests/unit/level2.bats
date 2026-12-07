@@ -36,8 +36,35 @@ load_container() { source "$ROOT/tests/lib/level2-container.sh"; }
   run expected_cases "14 17"
   [[ "$output" == install$'\n'stack:init$'\n'stack:start$'\n'* ]]
   [[ "$output" == *$'\n'v14:branch-read$'\n'* ]]
-  [[ "$output" == *$'\n'v17:endpoint-stop$'\n'stack:stop ]]
-  [ "$(grep -c '^v17:' <<<"$output")" -eq 9 ]
+  [[ "$output" == *$'\n'v17:branch-read$'\n'v17:restart-read$'\n'v17:endpoint-stop$'\n'stack:stop ]]
+  [ "$(grep -c '^v17:' <<<"$output")" -eq 10 ]
+}
+
+@test "a failed restart-read skips endpoint-stop" {
+  load_container
+  CHAIN_FAILED="" ANY_FAILED=0
+  nl() { return 0; }
+  sql() {
+    case "$3" in
+      CHECKPOINT) echo "checkpoint refused" >&2; return 1 ;;
+      *LSN*|*lsn*) echo 0/1 ;;
+      *) echo 1000 ;;
+    esac
+  }
+  run run_major 17 ""
+  [[ "$output" == *$'@@CASE@@\tv17:branch-read\tpass'* ]]
+  [[ "$output" == *$'@@CASE@@\tv17:restart-read\tfail\t'*"checkpoint refused"* ]]
+  [[ "$output" == *$'@@CASE@@\tv17:endpoint-stop\tskip\t'*"after v17:restart-read failed"* ]]
+}
+
+@test "a passing restart-read checkpoints, restarts ep-NN and recounts" {
+  load_container
+  CALLS="$T/calls"
+  nl() { echo "nl $*" >>"$CALLS"; }
+  sql() { echo "sql $2 $3" >>"$CALLS"; echo 1000; }
+  run restart_read 17 55170
+  [ "$status" -eq 0 ]
+  [ "$(cat "$CALLS")" = "$(printf '%s\n' 'sql 55170 CHECKPOINT' 'nl endpoint stop ep-17' 'nl endpoint start ep-17' 'sql 55170 SELECT count(*) FROM t')" ]
 }
 
 @test "step reports pass, then fail, then skips the rest of the chain" {

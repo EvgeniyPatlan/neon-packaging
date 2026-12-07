@@ -3,7 +3,8 @@
 # $DEBIAN_IMAGE, as root). Installs neon-local-tools and the neon extension
 # per major from /repo, then drives a neon_local stack as user "tester":
 # init, start, per major a tenant + endpoint + 1000 rows + branch + branch
-# endpoint that must see the rows, then stop. Results go to stdout in the
+# endpoint that must see the rows + a restart of the endpoint that must
+# read them back, then stop. Results go to stdout in the
 # @@CASE@@ protocol (tests/lib/case-emit.sh).
 # Mounts: /repo (apt repo, ro), /tests (ro), /logs (rw: .neon/**/*.log is
 # copied here when anything failed, then chowned to HOST_UID:HOST_GID).
@@ -90,6 +91,15 @@ count_is() {
   [[ "$got" == "$3" ]] || { echo "count(*) = '$got', want $3"; return 1; }
 }
 
+# restart_read NN PORT -> checkpoints ep-NN, restarts it and checks that the
+# rows come back (the new compute reads its pages from the pageserver)
+restart_read() {
+  sql "$1" "$2" "CHECKPOINT" >/dev/null &&
+    nl endpoint stop "ep-$1" &&
+    nl endpoint start "ep-$1" &&
+    count_is "$1" "$2" 1000
+}
+
 stop_endpoints() { nl endpoint stop "ep-$1" && nl endpoint stop "ep-br-$1"; }
 
 # leftover_procs -> comm names of stack processes still alive
@@ -141,6 +151,7 @@ run_major() {
     --internal-http-port "${ports[5]}"
   step "v$nn:branch-endpoint-start" nl endpoint start "ep-br-$nn"
   step "v$nn:branch-read" count_is "$nn" "${ports[3]}" 1000
+  step "v$nn:restart-read" restart_read "$nn" "${ports[0]}"
   if [[ -n "$CHAIN_FAILED" && -z "$2" ]]; then
     # best effort, so a broken major does not keep computes running
     nl endpoint stop "ep-$nn" >/dev/null 2>&1
