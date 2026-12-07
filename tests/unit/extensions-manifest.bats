@@ -433,6 +433,10 @@ setup() {
   [ "$(jq -r .version <<<"$output")" = "0.40.0" ]
   run ext_entry_json "$M" hll 17
   [ "$(jq -c .build_depends <<<"$output")" = '["g++"]' ]
+  [ "$(jq -r .version <<<"$output")" = "2.18" ]
+  run ext_entry_json "$M" hll 18
+  [ "$(jq -r .version <<<"$output")" = "2.19" ]
+  [ "$(jq -r .source.sha256 <<<"$output")" = "d63d56522145f2d737e0d056c9cfdfe3e8b61008c12ca4c45bde7d9b942f9c46" ]
 }
 
 @test "copyright: required non-empty list of holder lines; per_major may override it" {
@@ -575,9 +579,9 @@ setup() {
   [ "$(jq -r '.copyright[0]' <<<"$output")" = "Portions Copyright (c) 2015-2019, Postgres Professional" ]
 }
 
-@test "the real manifest: the other 15 entries take the same version, sha256 and license on 18 as on 17" {
+@test "the real manifest: the other 14 entries take the same version, sha256 and license on 18 as on 17" {
   local n a b
-  for n in pgjwt pg_hashids pgtap ip4r prefix hll pg_uuidv7 pg_roaringbitmap pg_semver postgresql-unit \
+  for n in pgjwt pg_hashids pgtap ip4r prefix pg_uuidv7 pg_roaringbitmap pg_semver postgresql-unit \
     pg_repack pgauditlogtofile h3-pg pgrouting rdkit; do
     run ext_entry_json "$M" "$n" 17
     a="$(jq -cS '[.version, .source, .license, .copyright, .patches, .extra_sources, .type]' <<<"$output")"

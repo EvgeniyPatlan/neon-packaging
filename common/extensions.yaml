@@ -304,6 +304,14 @@ extensions:
       - "Copyright 2013 Aggregate Knowledge, Inc."
     type: pgxs
     pg_majors: [14, 15, 16, 17, 18]
+    # 2.19 is "Updated for PostgreSQL 18" (makes ForceGroupAgg static; 2.18
+    # fails PG18's -Werror=missing-variable-declarations). 14-17 stay on 2.18.
+    per_major:
+      18:
+        version: "2.19"
+        source:
+          url: https://github.com/citusdata/postgresql-hll/archive/refs/tags/v2.19.tar.gz
+          sha256: d63d56522145f2d737e0d056c9cfdfe3e8b61008c12ca4c45bde7d9b942f9c46
     control: hll
     trusted: true
     # OBJS include src/*.cpp
