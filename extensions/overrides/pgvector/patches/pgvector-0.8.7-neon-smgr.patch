@@ -1,5 +1,6 @@
 Description: neon smgr hooks for pgvector 0.8.7 index builds
- Same change as neon's compute/patches/pgvector_v0.8.7.patch: bracket the HNSW
+ Same change as compute/patches/pgvector_v0.8.7.patch from Peat
+ (github.com/Zabaca/peat), not from neon: bracket the HNSW
  index build (and the parallel workers' inserts) with smgr_start_unlogged_build,
  smgr_finish_unlogged_build_phase_1 and smgr_end_unlogged_build under NEON_SMGR,
  so neon's storage layer sees the build as an unlogged build. Only the smgr

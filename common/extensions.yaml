@@ -60,8 +60,8 @@ extensions:
     # 0.8.1 is the first release with 18 support. 14-17 stay on 0.8.0 with neon's
     # pgvector.patch, which also installs the 0.7.4 install script that existing
     # computes need. 18 has no older computes, so it takes the newest release (as
-    # neon does for v18) with only the smgr hooks, which are the same hunks as
-    # neon's pgvector_v0.8.7.patch.
+    # Peat does for v18) with only the smgr hooks, the same hunks as Peat's
+    # compute/patches/pgvector_v0.8.7.patch (github.com/Zabaca/peat).
     per_major:
       18:
         version: "0.8.7"
@@ -287,16 +287,23 @@ extensions:
     make_args: USE_PGXS=1
 
   pg_cron:
-    # 1.6.6 is the first release with 18 support; 1.6.8 is the newest and supports 14-18.
-    version: "1.6.8"
+    # 1.6.6 is the first release with 18 support. pg_cron is preloaded in every
+    # compute, so 14-17 stay on 1.6.4 (as v0.3.1); 18 has no older computes.
+    version: "1.6.4"
     source:
-      url: https://github.com/citusdata/pg_cron/archive/refs/tags/v1.6.8.tar.gz
-      sha256: c19ab9bb35406c60fb51ecda993737c083850abe424acb6c1030439d00a1f8e4
+      url: https://github.com/citusdata/pg_cron/archive/refs/tags/v1.6.4.tar.gz
+      sha256: 52d1850ee7beb85a4cb7185731ef4e5a90d1de216709d8988324b0d02e76af61
     license: PostgreSQL
     copyright:
       - "Copyright (c) 2015, Citus Data"
     type: pgxs
     pg_majors: [14, 15, 16, 17, 18]
+    per_major:
+      18:
+        version: "1.6.8"
+        source:
+          url: https://github.com/citusdata/pg_cron/archive/refs/tags/v1.6.8.tar.gz
+          sha256: c19ab9bb35406c60fb51ecda993737c083850abe424acb6c1030439d00a1f8e4
     control: pg_cron
     must_have: true
     trusted: true
@@ -417,18 +424,29 @@ extensions:
     trusted: true
 
   pg_partman:
-    # 5.5.1 is the newest release; it requires PostgreSQL >= 14 and builds on 18.
-    version: "5.5.1"
+    # 14-17 stay on 5.1.0 (as v0.3.1): 5.5.x changes the default of
+    # pg_partman_bgw.role from postgres to partman_maintainer, which would stop the
+    # BGW's maintenance on existing computes. 18 has no older computes.
+    version: "5.1.0"
     source:
-      url: https://github.com/pgpartman/pg_partman/archive/refs/tags/v5.5.1.tar.gz
-      sha256: 03671eb27a0dc0056a3eacf1435c0e2651dfb4d32d235fb3075e066106f68a9b
+      url: https://github.com/pgpartman/pg_partman/archive/refs/tags/v5.1.0.tar.gz
+      sha256: 3e3a27d7ff827295d5c55ef72f07a49062d6204b3cb0b9a048645d6db9f3cb9f
     license: PostgreSQL
     copyright:
       - "Copyright (c) 2017 OmniTI, Inc."
-      - "Copyright (c) 2018-2025 Crunchy Data Solutions, Inc."
-      - "Copyright (c) 2025-2026 Snowflake, Inc."
+      - "Copyright (c) 2018-2024 Crunchy Data Solutions, Inc."
     type: pgxs
     pg_majors: [14, 15, 16, 17, 18]
+    per_major:
+      18:
+        version: "5.5.1"
+        source:
+          url: https://github.com/pgpartman/pg_partman/archive/refs/tags/v5.5.1.tar.gz
+          sha256: 03671eb27a0dc0056a3eacf1435c0e2651dfb4d32d235fb3075e066106f68a9b
+        copyright:
+          - "Copyright (c) 2017 OmniTI, Inc."
+          - "Copyright (c) 2018-2025 Crunchy Data Solutions, Inc."
+          - "Copyright (c) 2025-2026 Snowflake, Inc."
     control: pg_partman
     must_have: true
     trusted: true

@@ -470,16 +470,24 @@ setup() {
   [ "$(awk -F'\t' '$5 == 1 { print $3 }' <<<"$output" | sort -u)" = "14 15 16 17 18" ]
 }
 
-@test "the real manifest: pg_cron 1.6.8 and pg_partman 5.5.1 on every major" {
+@test "the real manifest: pg_cron 1.6.4 and pg_partman 5.1.0 on 14-17 (as v0.3.1), 1.6.8 and 5.5.1 on 18" {
   local nn
-  for nn in 14 15 16 17 18; do
+  for nn in 14 15 16 17; do
     run ext_entry_json "$M" pg_cron "$nn"
     [ "$(jq -r '.version + " " + .source.url + " " + .source.sha256' <<<"$output")" = \
-      "1.6.8 https://github.com/citusdata/pg_cron/archive/refs/tags/v1.6.8.tar.gz c19ab9bb35406c60fb51ecda993737c083850abe424acb6c1030439d00a1f8e4" ]
+      "1.6.4 https://github.com/citusdata/pg_cron/archive/refs/tags/v1.6.4.tar.gz 52d1850ee7beb85a4cb7185731ef4e5a90d1de216709d8988324b0d02e76af61" ]
     run ext_entry_json "$M" pg_partman "$nn"
     [ "$(jq -r '.version + " " + .source.url + " " + .source.sha256' <<<"$output")" = \
-      "5.5.1 https://github.com/pgpartman/pg_partman/archive/refs/tags/v5.5.1.tar.gz 03671eb27a0dc0056a3eacf1435c0e2651dfb4d32d235fb3075e066106f68a9b" ]
+      "5.1.0 https://github.com/pgpartman/pg_partman/archive/refs/tags/v5.1.0.tar.gz 3e3a27d7ff827295d5c55ef72f07a49062d6204b3cb0b9a048645d6db9f3cb9f" ]
+    [ "$(jq -r '.copyright[1]' <<<"$output")" = "Copyright (c) 2018-2024 Crunchy Data Solutions, Inc." ]
   done
+  run ext_entry_json "$M" pg_cron 18
+  [ "$(jq -r '.version + " " + .source.url + " " + .source.sha256' <<<"$output")" = \
+    "1.6.8 https://github.com/citusdata/pg_cron/archive/refs/tags/v1.6.8.tar.gz c19ab9bb35406c60fb51ecda993737c083850abe424acb6c1030439d00a1f8e4" ]
+  run ext_entry_json "$M" pg_partman 18
+  [ "$(jq -r '.version + " " + .source.url + " " + .source.sha256' <<<"$output")" = \
+    "5.5.1 https://github.com/pgpartman/pg_partman/archive/refs/tags/v5.5.1.tar.gz 03671eb27a0dc0056a3eacf1435c0e2651dfb4d32d235fb3075e066106f68a9b" ]
+  [ "$(jq -r '.copyright | join("|")' <<<"$output")" = "Copyright (c) 2017 OmniTI, Inc.|Copyright (c) 2018-2025 Crunchy Data Solutions, Inc.|Copyright (c) 2025-2026 Snowflake, Inc." ]
 }
 
 @test "the real manifest: pgvector 0.8.7 on 18 only (neon smgr patch, no 0.7.4 script); 14-17 stay on 0.8.0" {
