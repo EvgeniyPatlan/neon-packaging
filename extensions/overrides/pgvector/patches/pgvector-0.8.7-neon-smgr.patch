@@ -1,0 +1,56 @@
+Description: neon smgr hooks for pgvector 0.8.7 index builds
+ Same change as neon's compute/patches/pgvector_v0.8.7.patch: bracket the HNSW
+ index build (and the parallel workers' inserts) with smgr_start_unlogged_build,
+ smgr_finish_unlogged_build_phase_1 and smgr_end_unlogged_build under NEON_SMGR,
+ so neon's storage layer sees the build as an unlogged build. Only the smgr
+ hunks: the 0.7.4 install-script change of pgvector.patch is not needed on 18.
+Forwarded: not-needed
+
+diff --git a/src/hnswbuild.c b/src/hnswbuild.c
+index bb2e9dc..0975e16 100644
+--- a/src/hnswbuild.c
++++ b/src/hnswbuild.c
+@@ -877,9 +877,17 @@ HnswParallelBuildMain(dsm_segment *seg, shm_toc *toc)
+ 
+ 	hnswarea = shm_toc_lookup(toc, PARALLEL_KEY_HNSW_AREA, false);
+ 
++#ifdef NEON_SMGR
++	smgr_start_unlogged_build(RelationGetSmgr(indexRel));
++#endif
++
+ 	/* Perform inserts */
+ 	HnswParallelScanAndInsert(heapRel, indexRel, hnswshared, hnswarea, false);
+ 
++#ifdef NEON_SMGR
++	smgr_finish_unlogged_build_phase_1(RelationGetSmgr(indexRel));
++#endif
++
+ 	/* Close relations within worker */
+ 	index_close(indexRel, indexLockmode);
+ 	table_close(heapRel, heapLockmode);
+@@ -1135,13 +1143,25 @@ BuildIndex(Relation heap, Relation index, IndexInfo *indexInfo,
+ 	SeedRandom(42);
+ #endif
+ 
++#ifdef NEON_SMGR
++	smgr_start_unlogged_build(RelationGetSmgr(index));
++#endif
++
+ 	InitBuildState(buildstate, heap, index, indexInfo, forkNum);
+ 
+ 	BuildGraph(buildstate);
+ 
++#ifdef NEON_SMGR
++	smgr_finish_unlogged_build_phase_1(RelationGetSmgr(index));
++#endif
++
+ 	if (RelationNeedsWAL(index) || forkNum == INIT_FORKNUM)
+ 		log_newpage_range(index, forkNum, 0, RelationGetNumberOfBlocksInFork(index, forkNum), true);
+ 
++#ifdef NEON_SMGR
++	smgr_end_unlogged_build(RelationGetSmgr(index));
++#endif
++
+ 	FreeBuildState(buildstate);
+ }
+ 

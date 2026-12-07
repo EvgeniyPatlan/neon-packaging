@@ -121,7 +121,7 @@ setup() {
   [ "$status" -eq 0 ]
   [ "$output" = $'pg_hint_plan\tpg-hint-plan\t14 15 16 17\t-\t0\tpg_hint_plan\t-\t-' ]
   run ext_plan "$M" pgvector
-  [ "$output" = $'pgvector\tpgvector\t14 15 16 17\t-\t1\tvector\t-\t-' ]
+  [ "$output" = $'pgvector\tpgvector\t14 15 16 17 18\t-\t1\tvector\t-\t-' ]
 }
 
 @test "ext_plan orders by depends and closes the selection" {
@@ -266,15 +266,15 @@ setup() {
   # pgauditlogtofile comes after the pgaudit it depends on
   [ "$(grep -nP '^pgaudit\t' <<<"$output" | cut -d: -f1)" -lt "$(grep -nP '^pgauditlogtofile\t' <<<"$output" | cut -d: -f1)" ]
   run ext_entry_hashes "$M" all
-  # 26 x 4 majors + online_advisor on 17 only
-  [ "${#lines[@]}" -eq 105 ]
+  # 26 x 4 majors + online_advisor on 17 only + the five must-haves on 18
+  [ "${#lines[@]}" -eq 110 ]
 }
 
-@test "the real manifest: postgis is one autotools package with seven controls, 3.3.3 on 14-16 and 3.5.0 on 17" {
+@test "the real manifest: postgis is one autotools package with seven controls, 3.3.3 on 14-16, 3.5.0 on 17 and 3.6.4 on 18" {
   local nn bd
   run ext_plan "$M" all
   [ "$(awk -F'\t' '$1 == "postgis" { print $2 "|" $3 "|" $6 }' <<<"$output")" = \
-    "postgis|14 15 16 17|postgis,postgis_raster,postgis_topology,postgis_sfcgal,postgis_tiger_geocoder,address_standardizer,address_standardizer_data_us" ]
+    "postgis|14 15 16 17 18|postgis,postgis_raster,postgis_topology,postgis_sfcgal,postgis_tiger_geocoder,address_standardizer,address_standardizer_data_us" ]
   for nn in 14 15 16; do
     run ext_entry_json "$M" postgis "$nn"
     [ "$(jq -r '.version + " " + .source.url' <<<"$output")" = "3.3.3 https://download.osgeo.org/postgis/source/postgis-3.3.3.tar.gz" ]
@@ -461,4 +461,57 @@ setup() {
     [[ "$arch" == any ]] || all+=("$n:$arch")
   done < <(ext_plan "$M" all)
   [ "${all[*]}" = "pgjwt:all pgtap:all" ]
+}
+
+@test "the real manifest: the five must-haves build for 14-18 and no other entry lists 18" {
+  run ext_plan "$M" all
+  [ "$status" -eq 0 ]
+  [ "$(awk -F'\t' '$3 ~ /18/ { print $1 }' <<<"$output" | LC_ALL=C sort | paste -sd,)" = "pg_cron,pg_partman,pgaudit,pgvector,postgis" ]
+  [ "$(awk -F'\t' '$5 == 1 { print $3 }' <<<"$output" | sort -u)" = "14 15 16 17 18" ]
+}
+
+@test "the real manifest: pg_cron 1.6.8 and pg_partman 5.5.1 on every major" {
+  local nn
+  for nn in 14 15 16 17 18; do
+    run ext_entry_json "$M" pg_cron "$nn"
+    [ "$(jq -r '.version + " " + .source.url + " " + .source.sha256' <<<"$output")" = \
+      "1.6.8 https://github.com/citusdata/pg_cron/archive/refs/tags/v1.6.8.tar.gz c19ab9bb35406c60fb51ecda993737c083850abe424acb6c1030439d00a1f8e4" ]
+    run ext_entry_json "$M" pg_partman "$nn"
+    [ "$(jq -r '.version + " " + .source.url + " " + .source.sha256' <<<"$output")" = \
+      "5.5.1 https://github.com/pgpartman/pg_partman/archive/refs/tags/v5.5.1.tar.gz 03671eb27a0dc0056a3eacf1435c0e2651dfb4d32d235fb3075e066106f68a9b" ]
+  done
+}
+
+@test "the real manifest: pgvector 0.8.7 on 18 only (neon smgr patch, no 0.7.4 script); 14-17 stay on 0.8.0" {
+  local nn
+  for nn in 14 15 16 17; do
+    run ext_entry_json "$M" pgvector "$nn"
+    [ "$(jq -r .version <<<"$output")" = "0.8.0" ]
+    [ "$(jq -r '.patches | join(",")' <<<"$output")" = "compute/patches/pgvector.patch" ]
+    [ "$(jq -r '.extra_sources | length' <<<"$output")" = 1 ]
+  done
+  run ext_entry_json "$M" pgvector 18
+  [ "$(jq -r '.version + " " + .source.url + " " + .source.sha256' <<<"$output")" = \
+    "0.8.7 https://github.com/pgvector/pgvector/archive/refs/tags/v0.8.7.tar.gz cac0b10c360f05b2d521200105ba3697e773d4cd3731f5a915a7e37ebe0bea85" ]
+  [ "$(jq -r '.patches | join(",")' <<<"$output")" = "overrides/pgvector/patches/pgvector-0.8.7-neon-smgr.patch" ]
+  [ "$(jq -r '.extra_sources | length' <<<"$output")" = 0 ]
+  [ -f "$ROOT/extensions/overrides/pgvector/patches/pgvector-0.8.7-neon-smgr.patch" ]
+}
+
+@test "the real manifest: pgaudit 18.1 on 18 without the parallel_workers patch (18.x has IsParallelWorker upstream)" {
+  run ext_entry_json "$M" pgaudit 18
+  [ "$(jq -r '.version + " " + .source.url + " " + .source.sha256' <<<"$output")" = \
+    "18.1 https://github.com/pgaudit/pgaudit/archive/refs/tags/18.1.tar.gz f585ef3c741d7bad322b69c9c917b9ed79c800f15460f585be4cc96ef3f8ce0f" ]
+  [ "$(jq -r '.patches // [] | length' <<<"$output")" = 0 ]
+  run ext_entry_json "$M" pgaudit 17
+  [ "$(jq -r .version <<<"$output")" = "17.1" ]
+  [ "$(jq -r '.patches | join(",")' <<<"$output")" = "overrides/pgaudit/patches/pgaudit-parallel_workers-v17.patch" ]
+}
+
+@test "the real manifest: postgis 3.6.4 on 18 with the v18 rpath; 14-17 unchanged" {
+  run ext_entry_json "$M" postgis 18
+  [ "$(jq -r '.version + " " + .source.url + " " + .source.sha256' <<<"$output")" = \
+    "3.6.4 https://download.osgeo.org/postgis/source/postgis-3.6.4.tar.gz ed8dc6679f1e06f7b113592b04cde2a7e00f1b1e681294c8ca2204058990cec6" ]
+  [ "$(jq -r .configure_args <<<"$output")" = "--with-sfcgal=/usr/bin/sfcgal-config LDFLAGS=-Wl,-z,relro,-rpath,/opt/neon/v18/lib" ]
+  [ "$(jq -r '.patches // [] | length' <<<"$output")" = 0 ]
 }

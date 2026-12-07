@@ -56,7 +56,24 @@ extensions:
       - "Portions Copyright (c) 1996-2024, PostgreSQL Global Development Group"
       - "Portions Copyright (c) 1994, The Regents of the University of California"
     type: pgxs
-    pg_majors: [14, 15, 16, 17]
+    pg_majors: [14, 15, 16, 17, 18]
+    # 0.8.1 is the first release with 18 support. 14-17 stay on 0.8.0 with neon's
+    # pgvector.patch, which also installs the 0.7.4 install script that existing
+    # computes need. 18 has no older computes, so it takes the newest release (as
+    # neon does for v18) with only the smgr hooks, which are the same hunks as
+    # neon's pgvector_v0.8.7.patch.
+    per_major:
+      18:
+        version: "0.8.7"
+        source:
+          url: https://github.com/pgvector/pgvector/archive/refs/tags/v0.8.7.tar.gz
+          sha256: cac0b10c360f05b2d521200105ba3697e773d4cd3731f5a915a7e37ebe0bea85
+        extra_sources: []
+        copyright:
+          - "Portions Copyright (c) 1996-2026, PostgreSQL Global Development Group"
+          - "Portions Copyright (c) 1994, The Regents of the University of California"
+        patches:
+          - overrides/pgvector/patches/pgvector-0.8.7-neon-smgr.patch
     control: vector
     must_have: true
     trusted: true
@@ -270,15 +287,16 @@ extensions:
     make_args: USE_PGXS=1
 
   pg_cron:
-    version: "1.6.4"
+    # 1.6.6 is the first release with 18 support; 1.6.8 is the newest and supports 14-18.
+    version: "1.6.8"
     source:
-      url: https://github.com/citusdata/pg_cron/archive/refs/tags/v1.6.4.tar.gz
-      sha256: 52d1850ee7beb85a4cb7185731ef4e5a90d1de216709d8988324b0d02e76af61
+      url: https://github.com/citusdata/pg_cron/archive/refs/tags/v1.6.8.tar.gz
+      sha256: c19ab9bb35406c60fb51ecda993737c083850abe424acb6c1030439d00a1f8e4
     license: PostgreSQL
     copyright:
       - "Copyright (c) 2015, Citus Data"
     type: pgxs
-    pg_majors: [14, 15, 16, 17]
+    pg_majors: [14, 15, 16, 17, 18]
     control: pg_cron
     must_have: true
     trusted: true
@@ -399,16 +417,18 @@ extensions:
     trusted: true
 
   pg_partman:
-    version: "5.1.0"
+    # 5.5.1 is the newest release; it requires PostgreSQL >= 14 and builds on 18.
+    version: "5.5.1"
     source:
-      url: https://github.com/pgpartman/pg_partman/archive/refs/tags/v5.1.0.tar.gz
-      sha256: 3e3a27d7ff827295d5c55ef72f07a49062d6204b3cb0b9a048645d6db9f3cb9f
+      url: https://github.com/pgpartman/pg_partman/archive/refs/tags/v5.5.1.tar.gz
+      sha256: 03671eb27a0dc0056a3eacf1435c0e2651dfb4d32d235fb3075e066106f68a9b
     license: PostgreSQL
     copyright:
       - "Copyright (c) 2017 OmniTI, Inc."
-      - "Copyright (c) 2018-2024 Crunchy Data Solutions, Inc."
+      - "Copyright (c) 2018-2025 Crunchy Data Solutions, Inc."
+      - "Copyright (c) 2025-2026 Snowflake, Inc."
     type: pgxs
-    pg_majors: [14, 15, 16, 17]
+    pg_majors: [14, 15, 16, 17, 18]
     control: pg_partman
     must_have: true
     trusted: true
@@ -438,16 +458,17 @@ extensions:
 
   pgaudit:
     # Base values are the newest major; every major is listed explicitly below.
-    version: "17.1"
+    version: "18.1"
     source:
-      url: https://github.com/pgaudit/pgaudit/archive/refs/tags/17.1.tar.gz
-      sha256: 9c5f37504d393486cc75d2ced83f75f5899be64fa85f689d6babb833b4361e6c
+      url: https://github.com/pgaudit/pgaudit/archive/refs/tags/18.1.tar.gz
+      sha256: f585ef3c741d7bad322b69c9c917b9ed79c800f15460f585be4cc96ef3f8ce0f
     license: PostgreSQL
     copyright:
       - "Copyright is novated to the PostgreSQL Global Development Group."
     type: pgxs
-    pg_majors: [14, 15, 16, 17]
-    # The patches are functional: no audit logging in parallel workers.
+    pg_majors: [14, 15, 16, 17, 18]
+    # The patches are functional: no audit logging in parallel workers. 18.x has no
+    # patch: its pgaudit.c already has the same four IsParallelWorker() guards.
     per_major:
       14:
         version: "1.6.3"
@@ -479,6 +500,11 @@ extensions:
         # refreshed copy with the identical change.
         patches:
           - overrides/pgaudit/patches/pgaudit-parallel_workers-v17.patch
+      18:
+        version: "18.1"
+        source:
+          url: https://github.com/pgaudit/pgaudit/archive/refs/tags/18.1.tar.gz
+          sha256: f585ef3c741d7bad322b69c9c917b9ed79c800f15460f585be4cc96ef3f8ce0f
     control: pgaudit
     must_have: true
     trusted: false
@@ -510,16 +536,16 @@ extensions:
     # One package with all seven controls (upstream compute ships them together). The
     # loaders and man pages stay, under /opt/neon/vNN/{bin,share/man/man1}.
     # Base values are the newest major; every major is listed explicitly below.
-    version: "3.5.0"
+    version: "3.6.4"
     source:
-      url: https://download.osgeo.org/postgis/source/postgis-3.5.0.tar.gz
-      sha256: ca698a22cc2b2b3467ac4e063b43a28413f3004ddd505bdccdd74c56a647f510
+      url: https://download.osgeo.org/postgis/source/postgis-3.6.4.tar.gz
+      sha256: ed8dc6679f1e06f7b113592b04cde2a7e00f1b1e681294c8ca2204058990cec6
     license: GPL-2+
     copyright:
       - "Copyright (C) 2001-2006 Refractions Research Inc."
       - "Copyright (C) 2011-2013 Regents of the University of California"
     type: autotools
-    pg_majors: [14, 15, 16, 17]
+    pg_majors: [14, 15, 16, 17, 18]
     per_major:
       14:
         version: "3.3.3"
@@ -551,6 +577,14 @@ extensions:
         source:
           url: https://download.osgeo.org/postgis/source/postgis-3.5.0.tar.gz
           sha256: ca698a22cc2b2b3467ac4e063b43a28413f3004ddd505bdccdd74c56a647f510
+      # 3.6.4 requires PostgreSQL 12-18; 14-17 stay on neon's pins (3.3.3 / 3.5.0) so
+      # existing databases keep loading the postgis library they were created with.
+      18:
+        version: "3.6.4"
+        configure_args: --with-sfcgal=/usr/bin/sfcgal-config LDFLAGS=-Wl,-z,relro,-rpath,/opt/neon/v18/lib
+        source:
+          url: https://download.osgeo.org/postgis/source/postgis-3.6.4.tar.gz
+          sha256: ed8dc6679f1e06f7b113592b04cde2a7e00f1b1e681294c8ca2204058990cec6
     control:
       - postgis
       - postgis_raster
