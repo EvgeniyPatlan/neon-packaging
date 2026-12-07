@@ -10,7 +10,8 @@ What you get:
 - `neon-storage`, `neon-compute-tools` and `neon-local-tools`, installed under `/opt/neon/bin`.
 - Third-party extension packages `neon-postgresql-NN-<ext>`, built from the manifest
   `common/extensions.yaml`: 23 pgxs extensions, postgis (autotools), and h3-pg, pgrouting and
-  rdkit (cmake). That is 132 debs across majors 14-18 (online_advisor builds for 17 and 18 only).
+  rdkit (cmake). That is 132 debs across majors 14-18 (online_advisor builds for 17 and 18 only); with Postgres,
+  Neon and the tools, a full build is 155 binary debs plus 145 `-dbgsym`.
 - A storage image (`<prefix>/neon`) and one compute image per major (`<prefix>/compute-node-vNN`).
 - JUnit results for the three test levels and a `build-manifest.json` (with the `extensions` built
   and the `known_gaps`).
@@ -32,7 +33,7 @@ containers.
 - Disk: a full build with all 27 extensions used about 35 GB under the build dir (`src/` is the
   bulk), plus Docker images. The extensions deps image is about 2.9 GB per major (GDAL, CGAL,
   Boost and friends), and every changed build-dependency set commits a new one.
-- A cold full run of the core stages (all four majors, nothing cached) took about 80 minutes on the
+- A cold full run of the core stages (four majors, nothing cached, measured before Postgres 18) took about 80 minutes on the
   dev host. The `extensions` stage from cold takes about 2 hours: the 23 pgxs extensions about
   22 minutes, postgis, h3-pg and pgrouting together about 9 minutes per major, and rdkit about
   15 minutes per major (14-17 minutes on majors 14-16, 10 on 17; peak about 2.9 GiB RAM at
@@ -40,6 +41,12 @@ containers.
   extension stamps current, a run that rebuilt postgres and neon and ran all three test levels took
   about 84 minutes (postgres 7, neon 12, images 3, level 1 35, level 2 under 1, level 3 4); an
   unchanged re-run takes seconds.
+
+Postgres 18 builds from `EvgeniyPatlan/postgres` (`PG_SUBMODULE_URL`, branch `REL_18_STABLE_neon`)
+and Neon's `pg18-pg19` branch (`NEON_BRANCH`). The 14-17 packages and extension versions are the
+same as in `v0.3.1`; the 18 extensions take their own pins through `per_major`. Postgres 18 computes
+must run with `io_method=sync`: the compute refuses `worker` and `io_uring`. Postgres 19 is not
+supported. There are no known gaps for 18 in the build.
 
 ## Quickstart
 
@@ -74,7 +81,7 @@ walredo package.
 
 Environment overrides (defaults in `common/versions.sh`): `NEON_REPO`, `NEON_BRANCH`,
 `IMAGE_PREFIX` (`neon-packaging`), `DEB_RELEASE_NEON`, `DEB_RELEASE_PG` (both `1`), `MAINTAINER`
-(`"Name <email>"`), `PG_MAJORS`, `RUST_VERSION`, `PG_SUBMODULE_URL`, `DEBIAN_IMAGE`,
+(`"Name <email>"`), `PG_MAJORS`, `RUST_VERSION`, `PG_SUBMODULE_URL` (default `https://github.com/EvgeniyPatlan/postgres.git`), `DEBIAN_IMAGE`,
 `DEBIAN_SLIM_IMAGE` and the `L3_*` image pins. Packaging-only changes keep the same deb version;
 bump `DEB_RELEASE_PG` / `DEB_RELEASE_NEON` to publish a new revision of the same source version.
 
@@ -207,7 +214,7 @@ Manifest fields, per entry:
 
 ### cmake and autotools entries (batches b and c)
 
-- **postgis is a must-have.** postgis 3.3.3 (14-16) and 3.5.0 (17) are one package,
+- **postgis is a must-have.** postgis 3.3.3 (14-16), 3.5.0 (17) and 3.6.4 (18) are one package,
   `neon-postgresql-NN-postgis`, with all seven controls (`postgis`, `postgis_raster`,
   `postgis_topology`, `postgis_sfcgal`, `postgis_tiger_geocoder`, `address_standardizer`,
   `address_standardizer_data_us`), all trusted. A postgis failure on any major fails the stage;
@@ -227,7 +234,7 @@ Manifest fields, per entry:
   `-DFETCHCONTENT_FULLY_DISCONNECTED=ON -DFETCHCONTENT_SOURCE_DIR_H3=...`, so nothing is downloaded
   at build time. h3-pg's upstream URL (zachasme) returns 404; the manifest uses the postgis/h3-pg
   URL, which serves the same bytes.
-- **rdkit** 2023.03.3 (14-16) and 2024.09.1 (17) installs only its PostgreSQL cartridge
+- **rdkit** 2023.03.3 (14-16) and 2024.09.1 (17, 18) installs only its PostgreSQL cartridge
   (`install_component: pgsql`, with RDKit linked in statically); a full install would add about
   180 MB of RDKit libraries. Its cmake-time downloads (InChI, Avalon, pubchem-align3d, maeparser,
   coordgenlibs, Catch2) are extra sources: InChI, Avalon and pubchem sit under `neon-externals/`
