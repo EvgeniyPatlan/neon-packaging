@@ -55,7 +55,8 @@ install_deps() {
 pg_patches() {
   case "$PG_MAJOR" in
     14 | 15 | 16) echo pg_stat_statements_pg14-16.patch postgres_fdw.patch ;;
-    17) echo pg_stat_statements_pg17.patch postgres_fdw.patch ;;
+    # 18 reuses the 17 patch (neon's compute-node.Dockerfile does the same)
+    17 | 18) echo pg_stat_statements_pg17.patch postgres_fdw.patch ;;
     *) die "no contrib patch set defined for postgres $PG_MAJOR" ;;
   esac
 }
