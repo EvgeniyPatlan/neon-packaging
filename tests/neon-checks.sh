@@ -40,7 +40,8 @@ Usage: $0 --neon-src=DIR --builddir=DIR [options]
                       test_output instead of the clone's own; also settable with
                       NEON_CHECKS_TEST_OUTPUT_DIR, the flag wins. Neon's pageserver logs
                       disk-usage eviction warnings on a host disk over 80% full, which
-                      fails every test's log check. Emptied before each major.
+                      fails every test's log check. Only DIR/neon-checks-test_output is
+                      used (created if missing) and emptied before each major.
                       Default: test_output/ inside the clone.
   --help              show this help
 USAGE
@@ -66,6 +67,9 @@ parse_args() {
   [[ "$BUILDDIR" == /* ]] || die "--builddir must be an absolute path: $BUILDDIR" 2
   [[ -z "$NC_TEST_OUTPUT_DIR" || "$NC_TEST_OUTPUT_DIR" == /* ]] ||
     die "--test-output-dir must be an absolute path: $NC_TEST_OUTPUT_DIR" 2
+  # only a subdirectory of DIR that this script owns is ever emptied, so a
+  # careless DIR (/, $HOME, a parent of the clone) is never wiped
+  [[ -z "$NC_TEST_OUTPUT_DIR" ]] || NC_TEST_OUTPUT_DIR="${NC_TEST_OUTPUT_DIR%/}/$NC_TEST_OUTPUT_SUBDIR"
   MAJORS="$(normalize_majors "$majors_arg")" || die "bad --majors: $majors_arg" 2
 }
 

@@ -92,7 +92,8 @@ stage_timeouts() {
 }
 
 @test "no PG_MAJORS parameter: every stage must see all majors" {
-  if jf_code | grep -q 'PG_MAJORS\|--pg_majors'; then false; fi
+  # the cleanup may read PG_MAJORS from versions.sh; it must not be a parameter or a flag
+  if jf_code | grep -Eq "name: 'PG_MAJORS'|params\.PG_MAJORS|--pg_majors"; then false; fi
 }
 
 @test "post cleanup removes labelled containers, compose projects and fixes ownership" {
@@ -102,4 +103,11 @@ stage_timeouts() {
   jf_code | grep -Fq 'com.docker.compose.project=neonpkg-$BUILD_ID-'
   jf_code | grep -Fq 'chown -R "$(id -u):$(id -g)" /w/build'
   jf_code | grep -Fq '|| true'
+}
+
+@test "post cleanup loops over PG_MAJORS from versions.sh, not a hard-coded list" {
+  jf_code | grep -Fq 'for m in $PG_MAJORS; do'
+  ! jf_code | grep -Eq 'for m in [0-9]'
+  # versions.sh is sourced before the loop uses it
+  [ "$(jf_code | grep -n 'common/versions.sh' | tail -1 | cut -d: -f1)" -lt "$(jf_code | grep -n 'for m in' | cut -d: -f1)" ]
 }

@@ -55,7 +55,7 @@ newest_deb() {
 @test "every neon package exists with a Percona-format version" {
   local pkg deb nn
   local pkgs=(neon-storage neon-compute-tools neon-local-tools)
-  for nn in 14 15 16 17; do
+  for nn in $PG_MAJORS; do
     pkgs+=("neon-postgresql-$nn-neon" "neon-postgresql-$nn-walredo")
   done
   for pkg in "${pkgs[@]}"; do

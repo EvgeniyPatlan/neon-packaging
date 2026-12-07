@@ -118,11 +118,11 @@ pipeline {
       // containers) and root-owned files in the workspace.
       sh '''
         docker ps -aq --filter "label=neon-packaging.build=$BUILD_TAG" | xargs -r docker rm -f || true
-        for m in 14 15 16 17; do
+        . ./common/versions.sh
+        for m in $PG_MAJORS; do
           docker ps -aq --filter "label=com.docker.compose.project=neonpkg-$BUILD_ID-$m" | xargs -r docker rm -f -v || true
           docker network ls -q --filter "label=com.docker.compose.project=neonpkg-$BUILD_ID-$m" | xargs -r docker network rm || true
         done
-        . ./common/versions.sh
         docker run --label "neon-packaging.build=$BUILD_TAG" --rm -v "$WORKSPACE:/w" "$DEBIAN_IMAGE" \\
           chown -R "$(id -u):$(id -g)" /w/build || true
       '''

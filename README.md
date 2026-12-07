@@ -402,7 +402,7 @@ tests/neon-checks.sh --neon-src=$HOME/neon --builddir=$PWD/build --majors="14 15
   `build/logs/neon-checks/pg_regress-vNN/`; `test_output/` is emptied before each major. The
   script exits 0 only when every case passed.
 - `--test-output-dir=DIR` (or `NEON_CHECKS_TEST_OUTPUT_DIR`; the flag wins) bind-mounts the absolute
-  host directory `DIR`, e.g. on tmpfs, over the clone's `test_output/`, which is then emptied
+  host directory `DIR`, e.g. on tmpfs, over the clone's `test_output/`; only `DIR/neon-checks-test_output` is used and emptied
   and copied from there. Use it when the host disk is over 80% full: Neon's pageserver then logs
   disk-usage eviction warnings and every test's log check fails. Default: `test_output/` in the clone.
 - `target/`, the cargo registry and the poetry virtualenv live on the docker volume

@@ -271,7 +271,7 @@ STUB
 
 @test "with NC_TEST_OUTPUT_DIR, pg_regress empties and saves from that directory" {
   source "$ROOT/tests/lib/neon-checks-lib.sh"
-  NEON_SRC="$BATS_TEST_TMPDIR/src" NC_TEST_OUTPUT_DIR="$BATS_TEST_TMPDIR/tmpfs/nt"
+  NEON_SRC="$BATS_TEST_TMPDIR/src" NC_TEST_OUTPUT_DIR="$BATS_TEST_TMPDIR/tmpfs/neon-checks-test_output"
   mkdir -p "$NEON_SRC/test_output" "$NC_TEST_OUTPUT_DIR/stale"
   echo keep >"$NEON_SRC/test_output/clone-file"
   run_in_tools() {
@@ -293,7 +293,7 @@ STUB
   source "$ROOT/common/versions.sh"
   source "$ROOT/tests/lib/neon-checks-lib.sh"
   docker() { :; }
-  NEON_SRC="$BATS_TEST_TMPDIR/src" CACHE_VOLUME=v NC_TEST_OUTPUT_DIR="$BATS_TEST_TMPDIR/tmpfs/nt"
+  NEON_SRC="$BATS_TEST_TMPDIR/src" CACHE_VOLUME=v NC_TEST_OUTPUT_DIR="$BATS_TEST_TMPDIR/tmpfs/neon-checks-test_output"
   mkdir -p "$NEON_SRC"
   prepare_cache_volume
   [ -d "$NEON_SRC/test_output" ]
@@ -305,9 +305,9 @@ STUB
   parse_args --neon-src=/x --builddir=/b --majors=17
   [ -z "$NC_TEST_OUTPUT_DIR" ]
   NEON_CHECKS_TEST_OUTPUT_DIR=/dev/shm/env parse_args --neon-src=/x --builddir=/b --majors=17
-  [ "$NC_TEST_OUTPUT_DIR" = /dev/shm/env ]
+  [ "$NC_TEST_OUTPUT_DIR" = /dev/shm/env/neon-checks-test_output ]
   NEON_CHECKS_TEST_OUTPUT_DIR=/dev/shm/env parse_args --neon-src=/x --builddir=/b --majors=17 --test-output-dir=/dev/shm/flag
-  [ "$NC_TEST_OUTPUT_DIR" = /dev/shm/flag ]
+  [ "$NC_TEST_OUTPUT_DIR" = /dev/shm/flag/neon-checks-test_output ]
 }
 
 @test "a relative --test-output-dir is rejected, and --help documents the option" {
@@ -327,4 +327,28 @@ STUB
     --test-output-dir="$BATS_TEST_TMPDIR/tmpfs"
   [ "$status" -eq 0 ]
   [[ "$output" == *"test_output $BATS_TEST_TMPDIR/tmpfs"* ]]
+}
+
+@test "--test-output-dir=/ is scoped to a subdirectory the script owns, never / itself" {
+  source "$ROOT/tests/neon-checks.sh"
+  parse_args --neon-src=/x --builddir=/b --majors=17 --test-output-dir=/
+  [ "$NC_TEST_OUTPUT_DIR" = /neon-checks-test_output ]
+  parse_args --neon-src=/x --builddir=/b --majors=17 --test-output-dir=/dev/shm/
+  [ "$NC_TEST_OUTPUT_DIR" = /dev/shm/neon-checks-test_output ]
+}
+
+@test "emptying test_output only deletes inside the script's own subdirectory" {
+  source "$ROOT/tests/lib/neon-checks-lib.sh"
+  NEON_SRC="$BATS_TEST_TMPDIR/src"
+  mkdir -p "$NEON_SRC" "$BATS_TEST_TMPDIR/parent/neon-checks-test_output/x"
+  echo keep >"$BATS_TEST_TMPDIR/parent/precious"
+  NC_TEST_OUTPUT_DIR="$BATS_TEST_TMPDIR/parent/neon-checks-test_output"
+  empty_test_output
+  [ -d "$NC_TEST_OUTPUT_DIR" ] && [ ! -e "$NC_TEST_OUTPUT_DIR/x" ]
+  [ -f "$BATS_TEST_TMPDIR/parent/precious" ]
+  # a directory that is not the owned subdirectory is refused, nothing deleted
+  NC_TEST_OUTPUT_DIR="$BATS_TEST_TMPDIR/parent"
+  run empty_test_output
+  [ "$status" -ne 0 ]
+  [ -f "$BATS_TEST_TMPDIR/parent/precious" ]
 }

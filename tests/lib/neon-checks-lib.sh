@@ -34,6 +34,8 @@ NC_CASE_DOCKER_OPTS=()
 # clone's test_output/ (pytest's output dir); empty = test_output/ stays in
 # the clone. Set by tests/neon-checks.sh (--test-output-dir).
 NC_TEST_OUTPUT_DIR="${NC_TEST_OUTPUT_DIR:-}"
+# the only directory name under the user-given DIR that is created and emptied
+NC_TEST_OUTPUT_SUBDIR=neon-checks-test_output
 NC_NEXTEST_DOCKER_OPTS=(--security-opt seccomp=unconfined)
 
 # --locked everywhere: the run must not rewrite the clone's Cargo.lock.
@@ -163,6 +165,10 @@ build_neon() {
 empty_test_output() {
   [[ -n "${NEON_SRC:-}" ]] || return 0
   if [[ -n "$NC_TEST_OUTPUT_DIR" ]]; then
+    [[ "${NC_TEST_OUTPUT_DIR##*/}" == "$NC_TEST_OUTPUT_SUBDIR" ]] || {
+      log_error "refusing to empty $NC_TEST_OUTPUT_DIR: not a $NC_TEST_OUTPUT_SUBDIR directory"
+      return 1
+    }
     mkdir -p "$NC_TEST_OUTPUT_DIR" && find "$NC_TEST_OUTPUT_DIR" -mindepth 1 -delete
   else
     rm -rf "$NEON_SRC/test_output"

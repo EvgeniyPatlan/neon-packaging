@@ -60,7 +60,7 @@ setup_file() {
 
 @test "every pg major has a compute image" {
   local nn
-  for nn in 14 15 16 17; do
+  for nn in $PG_MAJORS; do
     docker image inspect "$P/compute-node-v$nn:$V" >/dev/null
   done
 }
