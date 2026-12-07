@@ -248,3 +248,83 @@ STUB
   [ "$status" -eq 0 ]
   grep -q 'tests="3" failures="0"' "$BATS_TEST_TMPDIR/b/test-results/neon-checks.xml"
 }
+
+@test "run_in_tools mounts no test_output by default" {
+  source "$ROOT/common/versions.sh"
+  source "$ROOT/tests/lib/neon-checks-lib.sh"
+  docker() { printf '%s\n' "$@" >"$BATS_TEST_TMPDIR/docker-args"; }
+  NEON_SRC=/src/neon CACHE_VOLUME=neon-checks-target-abc
+  run_in_tools true
+  run cat "$BATS_TEST_TMPDIR/docker-args"
+  [[ "$output" != *"test_output"* ]]
+}
+
+@test "NC_TEST_OUTPUT_DIR bind-mounts that directory over the clone's test_output" {
+  source "$ROOT/common/versions.sh"
+  source "$ROOT/tests/lib/neon-checks-lib.sh"
+  docker() { printf '%s\n' "$@" >"$BATS_TEST_TMPDIR/docker-args"; }
+  NEON_SRC=/src/neon CACHE_VOLUME=neon-checks-target-abc NC_TEST_OUTPUT_DIR=/dev/shm/nt
+  run_in_tools true
+  run cat "$BATS_TEST_TMPDIR/docker-args"
+  [[ "$output" == *$'\n'"-v"$'\n'"/dev/shm/nt:/neon/test_output"$'\n'* ]]
+}
+
+@test "with NC_TEST_OUTPUT_DIR, pg_regress empties and saves from that directory" {
+  source "$ROOT/tests/lib/neon-checks-lib.sh"
+  NEON_SRC="$BATS_TEST_TMPDIR/src" NC_TEST_OUTPUT_DIR="$BATS_TEST_TMPDIR/tmpfs/nt"
+  mkdir -p "$NEON_SRC/test_output" "$NC_TEST_OUTPUT_DIR/stale"
+  echo keep >"$NEON_SRC/test_output/clone-file"
+  run_in_tools() {
+    local d="$NC_TEST_OUTPUT_DIR/test_pg_regress[pg17]"
+    mkdir -p "$d/regress"
+    echo "diff 17" >"$d/regress/regression.diffs"
+  }
+  run run_pg_regress_cases "17"
+  [ "$status" -eq 0 ]
+  [ "$(cat "$NC_LOG_DIR/pg_regress-v17/test_pg_regress[pg17]/regress/regression.diffs")" = "diff 17" ]
+  [ ! -e "$NC_LOG_DIR/pg_regress-v17/stale" ]
+  [ -d "$NC_TEST_OUTPUT_DIR" ]
+  # the clone's own test_output is only the mount point, left alone
+  [ -d "$NEON_SRC/test_output" ]
+  [ -f "$NEON_SRC/test_output/clone-file" ]
+}
+
+@test "prepare_cache_volume creates the test_output mount point when redirected" {
+  source "$ROOT/common/versions.sh"
+  source "$ROOT/tests/lib/neon-checks-lib.sh"
+  docker() { :; }
+  NEON_SRC="$BATS_TEST_TMPDIR/src" CACHE_VOLUME=v NC_TEST_OUTPUT_DIR="$BATS_TEST_TMPDIR/tmpfs/nt"
+  mkdir -p "$NEON_SRC"
+  prepare_cache_volume
+  [ -d "$NEON_SRC/test_output" ]
+  [ -d "$NC_TEST_OUTPUT_DIR" ]
+}
+
+@test "--test-output-dir and NEON_CHECKS_TEST_OUTPUT_DIR set NC_TEST_OUTPUT_DIR; the flag wins" {
+  source "$ROOT/tests/neon-checks.sh"
+  parse_args --neon-src=/x --builddir=/b --majors=17
+  [ -z "$NC_TEST_OUTPUT_DIR" ]
+  NEON_CHECKS_TEST_OUTPUT_DIR=/dev/shm/env parse_args --neon-src=/x --builddir=/b --majors=17
+  [ "$NC_TEST_OUTPUT_DIR" = /dev/shm/env ]
+  NEON_CHECKS_TEST_OUTPUT_DIR=/dev/shm/env parse_args --neon-src=/x --builddir=/b --majors=17 --test-output-dir=/dev/shm/flag
+  [ "$NC_TEST_OUTPUT_DIR" = /dev/shm/flag ]
+}
+
+@test "a relative --test-output-dir is rejected, and --help documents the option" {
+  run "$ROOT/tests/neon-checks.sh" --neon-src=/x --builddir=/b --majors=17 --test-output-dir=rel
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"--test-output-dir must be an absolute path"* ]]
+  run "$ROOT/tests/neon-checks.sh" --help
+  [[ "$output" == *"--test-output-dir=DIR"* && "$output" == *"NEON_CHECKS_TEST_OUTPUT_DIR"* ]]
+}
+
+@test "main with --test-output-dir runs the cases against that directory" {
+  source "$ROOT/tests/neon-checks.sh"
+  fake_neon "$BATS_TEST_TMPDIR/n" 17
+  prepare_cache_volume() { :; }
+  run_in_tools() { :; }
+  run main --neon-src="$BATS_TEST_TMPDIR/n" --majors=17 --builddir="$BATS_TEST_TMPDIR/b" \
+    --test-output-dir="$BATS_TEST_TMPDIR/tmpfs"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"test_output $BATS_TEST_TMPDIR/tmpfs"* ]]
+}

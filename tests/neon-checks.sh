@@ -2,8 +2,8 @@
 # Neon's own checks against a Neon source clone: build (make + pysync),
 # cargo nextest, and the pytest pg_regress suite per PG major, all in Neon's
 # build-tools image ($NEON_BUILD_TOOLS_IMAGE). See tests/lib/neon-checks-lib.sh.
-# Usage: neon-checks.sh --neon-src=DIR --builddir=DIR [--majors="14 15 16 17"]
-#                       [--expect-sha=SHA]
+# Usage: neon-checks.sh --neon-src=DIR --builddir=DIR [--majors="14 15 16 17 18"]
+#                       [--expect-sha=SHA] [--test-output-dir=DIR]
 # Results go to BUILDDIR/test-results/neon-checks.xml, the full output of each
 # case to BUILDDIR/logs/neon-checks/<case>.log. Exits 0 only if every case
 # passed. Writes into the clone (build/, pg_install/, test_output/, an empty
@@ -35,13 +35,20 @@ Usage: $0 --neon-src=DIR --builddir=DIR [options]
   --majors=LIST       PG majors for pg_regress, space or comma separated
                       (default: ${PG_MAJORS:-})
   --expect-sha=SHA    fail unless the clone's HEAD is SHA (full sha or a prefix)
+  --test-output-dir=DIR
+                      absolute host directory (e.g. on tmpfs) used for Neon's pytest
+                      test_output instead of the clone's own; also settable with
+                      NEON_CHECKS_TEST_OUTPUT_DIR, the flag wins. Neon's pageserver logs
+                      disk-usage eviction warnings on a host disk over 80% full, which
+                      fails every test's log check. Emptied before each major.
+                      Default: test_output/ inside the clone.
   --help              show this help
 USAGE
 }
 
-# Sets NEON_SRC_ARG BUILDDIR MAJORS EXPECT_SHA.
+# Sets NEON_SRC_ARG BUILDDIR MAJORS EXPECT_SHA NC_TEST_OUTPUT_DIR.
 parse_args() {
-  NEON_SRC_ARG="" BUILDDIR="" EXPECT_SHA=""
+  NEON_SRC_ARG="" BUILDDIR="" EXPECT_SHA="" NC_TEST_OUTPUT_DIR="${NEON_CHECKS_TEST_OUTPUT_DIR:-}"
   local arg majors_arg="${PG_MAJORS:-}"
   for arg in "$@"; do
     case "$arg" in
@@ -49,6 +56,7 @@ parse_args() {
       --builddir=*) BUILDDIR="${arg#*=}" ;;
       --majors=*) majors_arg="${arg#*=}" ;;
       --expect-sha=*) EXPECT_SHA="${arg#*=}" ;;
+      --test-output-dir=*) NC_TEST_OUTPUT_DIR="${arg#*=}" ;;
       --help) usage; exit 0 ;;
       *) die "unknown option: $arg" 2 ;;
     esac
@@ -56,6 +64,8 @@ parse_args() {
   [[ -n "$NEON_SRC_ARG" ]] || die "--neon-src is required" 2
   [[ -n "$BUILDDIR" ]] || die "--builddir is required" 2
   [[ "$BUILDDIR" == /* ]] || die "--builddir must be an absolute path: $BUILDDIR" 2
+  [[ -z "$NC_TEST_OUTPUT_DIR" || "$NC_TEST_OUTPUT_DIR" == /* ]] ||
+    die "--test-output-dir must be an absolute path: $NC_TEST_OUTPUT_DIR" 2
   MAJORS="$(normalize_majors "$majors_arg")" || die "bad --majors: $majors_arg" 2
 }
 
@@ -90,7 +100,7 @@ main() {
   exec 4>&2
   NC_PROGRESS_FD=4
 
-  log_info "neon-checks: $NEON_SRC ($CACHE_VOLUME), pg $MAJORS, image $NEON_BUILD_TOOLS_IMAGE"
+  log_info "neon-checks: $NEON_SRC ($CACHE_VOLUME), pg $MAJORS, image $NEON_BUILD_TOOLS_IMAGE, test_output $(nc_test_output_dir)"
   run_group neon-checks "$(neon_checks_expected_cases "$MAJORS")" run_all_cases "$MAJORS"
 
   junit_end "$xml" || rc=1

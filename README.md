@@ -5,7 +5,7 @@ Debian 13 (trixie, amd64) packages and Docker images, then verifies them in thre
 
 What you get:
 
-- `neon-postgresql-{14,15,16,17}`, `-dev`, `-neon` (Neon's Postgres extensions) and `-walredo`
+- `neon-postgresql-{14,15,16,17,18}`, `-dev`, `-neon` (Neon's Postgres extensions) and `-walredo`
   packages, installed under `/opt/neon/vNN`.
 - `neon-storage`, `neon-compute-tools` and `neon-local-tools`, installed under `/opt/neon/bin`.
 - Third-party extension packages `neon-postgresql-NN-<ext>`, built from the manifest
@@ -47,7 +47,7 @@ containers.
 ./build-all.sh --builddir=$PWD/build
 ```
 
-This builds all four Postgres majors and Neon from `NEON_REPO`/`NEON_BRANCH`
+This builds all five Postgres majors and Neon from `NEON_REPO`/`NEON_BRANCH`
 (see `common/versions.sh`), builds the images, and runs the three test levels. Re-running the same
 command is cheap: every stage whose inputs are unchanged logs `up to date, skipping`.
 
@@ -60,7 +60,7 @@ command is cheap: every stage whose inputs are unchanged logs `up to date, skipp
 | `--builddir=DIR` | Absolute work directory (default `$PWD/build`). |
 | `--repo=URL` | Neon git repository (default `NEON_REPO`). |
 | `--branch=REF` | Neon branch, tag or sha (default `NEON_BRANCH`). |
-| `--pg_majors=A,B,..` | Postgres majors, default `14,15,16,17`. |
+| `--pg_majors=A,B,..` | Postgres majors, default `14,15,16,17,18`. |
 | `--extensions=SEL` | `all` (default), `none` or `a,b,..` (names from `common/extensions.yaml`, closed over `depends:`). |
 | `--stages=a,b,..` | Stages to run, always executed in canonical order. Default: all. |
 | `--force` | Ignore stamps and re-run every selected stage. |
@@ -378,7 +378,7 @@ stamps and resume behavior as a local run.
 packages, so a baseline can be recorded and compared later. It is not a stage of `build-all.sh`.
 
 ```bash
-tests/neon-checks.sh --neon-src=$HOME/neon --builddir=$PWD/build --majors="14 15 16 17" \
+tests/neon-checks.sh --neon-src=$HOME/neon --builddir=$PWD/build --majors="14 15 16 17 18" \
   [--expect-sha=SHA]
 ```
 
@@ -401,11 +401,15 @@ tests/neon-checks.sh --neon-src=$HOME/neon --builddir=$PWD/build --majors="14 15
   `test_output/` (`regression.diffs`, `regression.out`, logs) are copied to
   `build/logs/neon-checks/pg_regress-vNN/`; `test_output/` is emptied before each major. The
   script exits 0 only when every case passed.
+- `--test-output-dir=DIR` (or `NEON_CHECKS_TEST_OUTPUT_DIR`; the flag wins) bind-mounts the absolute
+  host directory `DIR`, e.g. on tmpfs, over the clone's `test_output/`, which is then emptied
+  and copied from there. Use it when the host disk is over 80% full: Neon's pageserver then logs
+  disk-usage eviction warnings and every test's log check fails. Default: `test_output/` in the clone.
 - `target/`, the cargo registry and the poetry virtualenv live on the docker volume
   `neon-checks-target-<first 12 chars of the sha>`, kept between runs of that commit; remove it
   with `docker volume rm` when done. The clone gets Neon's usual gitignored outputs (`build/`,
   `pg_install/`, `test_output/`) and an empty `target/` mount point.
-- A cold run builds Postgres 14 to 17 and the whole Neon workspace and takes hours.
+- A cold run builds Postgres 14 to 18 and the whole Neon workspace and takes hours.
 
 ## Known limitations
 

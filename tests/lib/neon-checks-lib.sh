@@ -30,6 +30,10 @@ NC_DOCKER_OPTS=(--init --shm-size=512mb --ulimit memlock=67108864:67108864)
 # tokio-epoll-uring tests abort with EPERM; only the nextest container runs
 # unconfined.
 NC_CASE_DOCKER_OPTS=()
+# Optional absolute host directory (e.g. on tmpfs) bind-mounted over the
+# clone's test_output/ (pytest's output dir); empty = test_output/ stays in
+# the clone. Set by tests/neon-checks.sh (--test-output-dir).
+NC_TEST_OUTPUT_DIR="${NC_TEST_OUTPUT_DIR:-}"
 NC_NEXTEST_DOCKER_OPTS=(--security-opt seccomp=unconfined)
 
 # --locked everywhere: the run must not rewrite the clone's Cargo.lock.
@@ -89,13 +93,20 @@ nc_progress() {
   if [[ -n "${NC_PROGRESS_FD:-}" ]]; then log_info "$*" 2>&"$NC_PROGRESS_FD"; else log_info "$*"; fi
 }
 
+# nc_test_output_dir -> host path holding the pytest test_output
+nc_test_output_dir() {
+  echo "${NC_TEST_OUTPUT_DIR:-${NEON_SRC:-}/test_output}"
+}
+
 # run_in_tools CMD... -> CMD in a throwaway build-tools container as the
 # host user (files in the clone stay the user's), clone at /neon, cache
 # volume at /neon/target. Network stays on: pysync and cargo fetch need it.
 run_in_tools() {
+  local -a out_opts=()
+  [[ -z "$NC_TEST_OUTPUT_DIR" ]] || out_opts=(-v "$NC_TEST_OUTPUT_DIR:/neon/test_output")
   docker run --rm --label "$(build_label)" "${NC_DOCKER_OPTS[@]}" "${NC_CASE_DOCKER_OPTS[@]}" \
     --user "$(id -u):$(id -g)" \
-    -v "$NEON_SRC:/neon" -v "$CACHE_VOLUME:/neon/target" -w /neon \
+    -v "$NEON_SRC:/neon" -v "$CACHE_VOLUME:/neon/target" "${out_opts[@]}" -w /neon \
     -e "CARGO_HOME=$NC_CARGO_HOME" -e "POETRY_VIRTUALENVS_PATH=$NC_POETRY_VENVS" \
     -e "POETRY_CACHE_DIR=$NC_POETRY_CACHE" \
     "$NEON_BUILD_TOOLS_IMAGE" "$@"
@@ -106,6 +117,7 @@ run_in_tools() {
 # one as root inside the user's clone.
 prepare_cache_volume() {
   mkdir -p "$NEON_SRC/target" &&
+    { [[ -z "$NC_TEST_OUTPUT_DIR" ]] || mkdir -p "$NC_TEST_OUTPUT_DIR" "$NEON_SRC/test_output"; } &&
     docker volume create --label neon-packaging.cache=neon-checks "$CACHE_VOLUME" >/dev/null &&
     docker run --rm --label "$(build_label)" --user 0:0 -v "$CACHE_VOLUME:/cache" \
       --entrypoint chown "$NEON_BUILD_TOOLS_IMAGE" "$(id -u):$(id -g)" /cache
@@ -146,13 +158,24 @@ build_neon() {
   prepare_cache_volume && run_in_tools bash -c "$NC_BUILD_CMD"
 }
 
+# empty_test_output -> empties pytest's test_output; a redirected directory
+# keeps its own mount (it may be a tmpfs mount point), so only its contents go
+empty_test_output() {
+  [[ -n "${NEON_SRC:-}" ]] || return 0
+  if [[ -n "$NC_TEST_OUTPUT_DIR" ]]; then
+    mkdir -p "$NC_TEST_OUTPUT_DIR" && find "$NC_TEST_OUTPUT_DIR" -mindepth 1 -delete
+  else
+    rm -rf "$NEON_SRC/test_output"
+  fi
+}
+
 # run_pg_regress_cases MAJORS -> one pg_regress:vNN case per major; a failed
 # major does not stop the next one. Always returns 0.
 run_pg_regress_cases() {
   local nn
   for nn in $1; do
     # each major starts from an empty test_output, so its evidence is its own
-    [[ -z "${NEON_SRC:-}" ]] || rm -rf "$NEON_SRC/test_output"
+    empty_test_output
     run_case "pg_regress:v$nn" run_in_tools env "DEFAULT_PG_VERSION=$nn" BUILD_TYPE=release \
       ./scripts/pytest "$NC_PG_REGRESS_TEST" -n4 || true
     save_test_output "pg_regress-v$nn"
@@ -164,7 +187,8 @@ run_pg_regress_cases() {
 # NC_LOG_DIR/NAME/, keeping relative paths; data files (page and WAL files)
 # are left out. No-op without NEON_SRC, NC_LOG_DIR or test_output.
 save_test_output() {
-  local src="${NEON_SRC:-}/test_output" dest="${NC_LOG_DIR:-}/$1"
+  local src dest
+  src="$(nc_test_output_dir)" dest="${NC_LOG_DIR:-}/$1"
   [[ -n "${NEON_SRC:-}" && -n "${NC_LOG_DIR:-}" && -d "$src" ]] || return 0
   mkdir -p "$dest"
   (cd "$src" && find . -type f \( -name '*.diffs' -o -name '*.out' -o -name '*.log' \
