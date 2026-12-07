@@ -178,6 +178,17 @@ load_container() {
   grep -qxF 'CREATE EXTENSION "pgauditlogtofile" CASCADE' "$T/cmds"
 }
 
+@test "18+ runs with io_method=sync, like a Neon compute; 14-17 never get the setting" {
+  load_container
+  run try_extension 18 "$T/data" neon_test_utils neon
+  [[ "$output" == *"create-extension:v18:neon_test_utils"$'\t'pass* ]]
+  opts="$(grep -A1 -x -- -o "$T/cmds")"
+  [[ "$opts" == *" -c io_method=sync"* ]]
+  : >"$T/cmds"
+  run try_extension 17 "$T/data" neon_test_utils neon
+  if grep -q io_method "$T/cmds"; then false; fi
+}
+
 @test "no preload (-) adds no shared_preload_libraries" {
   load_container
   run try_extension 17 "$T/data" hypopg -

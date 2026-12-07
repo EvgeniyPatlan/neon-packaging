@@ -159,6 +159,9 @@ try_extension() {
   local nn="$1" data="$2" name="$3" preload="$4" bin="/opt/neon/v$1/bin" out
   local opts=(-c listen_addresses= -c unix_socket_directories=/tmp -c port=54329)
   [[ "$preload" == - || -z "$preload" ]] || opts+=(-c "shared_preload_libraries=$preload")
+  # 18+: a Neon compute runs io_method=sync, and the neon library refuses to
+  # start under any other io_method (FATAL), so test the extensions the same way.
+  (( nn >= 18 )) && opts+=(-c io_method=sync)
   if ! out="$(as_pg "$bin/pg_ctl" -D "$data" -o "${opts[*]}" -l "$data/log" -w start 2>&1)"; then
     emit "create-extension:v$nn:$name" fail "$out $(tail -n 20 "$data/log" 2>/dev/null)"
     return
