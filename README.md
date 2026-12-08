@@ -43,10 +43,34 @@ containers.
   unchanged re-run takes seconds.
 
 Postgres 18 builds from `EvgeniyPatlan/postgres` (`PG_SUBMODULE_URL`, branch `REL_18_STABLE_neon`)
-and Neon's `pg18-pg19` branch (`NEON_BRANCH`). The 14-17 packages and extension versions are the
-same as in `v0.3.1`; the 18 extensions take their own pins through `per_major`. Postgres 18 computes
+and Neon's `pg18-pg19` branch (`NEON_BRANCH`). The 18 extensions take their own pins through `per_major`. Postgres 18 computes
 must run with `io_method=sync`: the compute refuses `worker` and `io_uring`. Postgres 19 is not
 supported. There are no known gaps for 18 in the build.
+
+Sources this release was verified with (the branches are not tagged or pinned; the build default is still the moving branch):
+
+- Neon: `EvgeniyPatlan/neon` `pg18-pg19` @ `2997362580ffb397510f0efb506a5d0dc664dc0f`
+- Postgres 18: `EvgeniyPatlan/postgres` `REL_18_STABLE_neon` @ `423967a9d6f7b845e4b3b9d06652c978bccd2c55`
+
+To rebuild exactly these, pass the Neon sha with `--branch=` (or `NEON_BRANCH`); Neon's `vendor/postgres-v18` gitlink selects the Postgres commit.
+
+The Postgres minors, extension versions and package set for 14-17 are unchanged from `v0.3.1`. The
+Neon components built for them (`neon-storage`, the `-neon` extension, `-walredo` and the compute
+tools) are not: they come from the newer Neon ref and carry these behaviour fixes.
+
+## Changes for 14-17 in v0.4.0
+
+Verified against Neon `2997362580` (the line is where the fix is):
+
+- walredo forgets the cached sizes of the other forks on each request (`pgxn/neon_walredo/walredoproc.c`). All majors.
+- walproposer picks the donor again on every vote count, and a disconnected safekeeper's term history is emptied (`pgxn/neon/walproposer.c`). All majors.
+- The commit decoder skips the GID of a prepared transaction before reading the replication origin, so the origin progress the pageserver stores for such commits changes from now on (`libs/postgres_ffi/src/walrecord.rs`). All majors.
+- A lazy basebackup includes the current CLOG, multixact-offsets and multixact-members segments (`pageserver/src/basebackup.rs`). All majors.
+- `drop_dbdir` marks the database's rel_size_v2 relations as dropped (`pageserver/src/pgdatadir_mapping.rs`). Only timelines not in Legacy rel-size mode.
+- The generated pg_control always has `data_checksum_version = 0` (`libs/postgres_ffi/src/xlog_utils.rs`). All majors; matters only for imported data that had checksums.
+- The WAL-log LSN of an evicted page is the end of the last record, `XactLastRecEnd` (`pgxn/neon/pagestore_smgr.c`). 17 only (the `-neon` extension).
+- `import_datadir` and `import_pgdata` decode pg_control with the timeline's own major; 17 was decoded with the v14 layout (`pageserver/src/import_datadir.rs`, `pageserver/src/tenant/timeline/import_pgdata/importbucket_client.rs`). 17 affected.
+- RM_NEON records that register a visibility-map block are refused at ingestion (`libs/wal_decoder/src/decoder.rs`). 16 and 17. The 16 and 17 sources only register heap blocks in RM_NEON records, so it should not trigger, but it is a new way for ingestion to fail.
 
 ## Quickstart
 
