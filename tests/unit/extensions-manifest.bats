@@ -296,7 +296,7 @@ setup() {
   [ "$status" -eq 1 ]
 }
 
-@test "the real manifest: h3-pg builds offline against the h3 extra source; pgrouting 3.4.2 (patched) on 14-16, 3.6.2 on 17" {
+@test "the real manifest: h3-pg builds offline against the h3 extra source; pgrouting 3.4.2 (patched) on 14-16, 3.6.2 on 17 and 18" {
   local nn
   run ext_plan "$M" all
   [ "$status" -eq 0 ]
@@ -329,7 +329,7 @@ setup() {
   done
 }
 
-@test "the real manifest: rdkit 2023.03.3 on 14-16 and 2024.09.1 on 17, pgsql component, offline externals" {
+@test "the real manifest: rdkit 2023.03.3 on 14-16 and 2024.09.1 on 17 and 18, pgsql component, offline externals" {
   local nn args
   run ext_plan "$M" all
   [ "$status" -eq 0 ]

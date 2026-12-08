@@ -836,7 +836,7 @@ extensions:
     copyright:
       - "Copyright (c) 2006-2015, Rational Discovery LLC, Greg Landrum, and Julie Penzotti and others"
     # debian/copyright: RDKit's own BSD-3-Clause (copyright above), then the code it builds
-    # in from these sources (InChI, Avalon, coordgenlibs, maeparser and, on 17, pubchem-align3d
+    # in from these sources (InChI, Avalon, coordgenlibs, maeparser and, on 17 and 18, pubchem-align3d
     # are linked into rdkit.so statically; Catch2 is only in the source package). Holder lines
     # are verbatim from each component's licence file; the InChI one from LICENCE.pdf.
     copyright_extra:

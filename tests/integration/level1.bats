@@ -5,6 +5,8 @@
 
 setup_file() {
   ROOT="$(cd "$BATS_TEST_DIRNAME/../.." && pwd)"
+  # shellcheck source=../../common/versions.sh
+  source "$ROOT/common/versions.sh"
   B="${LEVEL1_IT_BUILDDIR:-$ROOT/build/it-neon}"
   compgen -G "$B/repo/neon-storage_*.deb" >/dev/null ||
     skip "no debs in $B/repo; run tests/integration/neon.bats first"
@@ -33,7 +35,7 @@ teardown_file() { rm -rf "$OUT"; }
 
 @test "every major has version, ldd and create-extension cases" {
   local nn
-  for nn in 14 15 16 17; do
+  for nn in $PG_MAJORS; do
     grep -q "name=\"version:v$nn\"" "$OUT/level1.xml"
     grep -q "name=\"ldd:v$nn\"" "$OUT/level1.xml"
     grep -q "name=\"create-extension:v$nn:neon_utils\"" "$OUT/level1.xml"
