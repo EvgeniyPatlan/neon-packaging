@@ -363,7 +363,7 @@ run_with_stage() {
   stage_mark_done "$T/.stamps" postgres "$h"
   run "$BA" --builddir="$T" --dry_run --stages=postgres
   [[ "$output" == *"would run: postgres (current-skip)"* ]]
-  advance_fixture "$FIX" pg18-pg19
+  advance_fixture "$FIX" "$FIXTURE_DEFAULT_BRANCH"
   run "$BA" --builddir="$T" --dry_run --stages=postgres
   [[ "$output" == *"would run: postgres (stale)"* ]]
 }

@@ -1,12 +1,16 @@
-# make_neon_fixture DIR -> a tiny local git repo with branches main, pg18-pg19 (the default NEON_BRANCH) and other;
-# exports NEON_REPO so build-all.sh resolves refs without the network.
+# make_neon_fixture DIR -> a tiny local git repo with branches main, other and
+# one named after the default NEON_BRANCH in common/versions.sh (exported as
+# FIXTURE_DEFAULT_BRANCH); exports NEON_REPO so build-all.sh resolves refs
+# without the network.
 make_neon_fixture() {
   local d="$1"
+  FIXTURE_DEFAULT_BRANCH="$(env -u NEON_BRANCH bash -c 'source "$1" && printf "%s" "$NEON_BRANCH"' _ \
+    "$BATS_TEST_DIRNAME/../../common/versions.sh")"
   git init -q -b main "$d"
   fixture_commit "$d" one
   git -C "$d" branch other
-  git -C "$d" branch pg18-pg19
-  export NEON_REPO="$d"
+  git -C "$d" branch "$FIXTURE_DEFAULT_BRANCH"
+  export NEON_REPO="$d" FIXTURE_DEFAULT_BRANCH
 }
 
 fixture_commit() {

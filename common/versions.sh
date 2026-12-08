@@ -3,7 +3,7 @@
 # Every variable can be overridden from the environment.
 
 : "${NEON_REPO:=https://github.com/EvgeniyPatlan/neon.git}"
-: "${NEON_BRANCH:=pg18-pg19}"
+: "${NEON_BRANCH:=neon-packaging-v0.4.0}"
 : "${IMAGE_PREFIX:=neon-packaging}"
 : "${DEB_RELEASE_NEON:=1}"
 : "${DEB_RELEASE_PG:=1}"

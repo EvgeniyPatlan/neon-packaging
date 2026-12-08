@@ -43,16 +43,16 @@ containers.
   unchanged re-run takes seconds.
 
 Postgres 18 builds from `EvgeniyPatlan/postgres` (`PG_SUBMODULE_URL`, branch `REL_18_STABLE_neon`)
-and Neon's `pg18-pg19` branch (`NEON_BRANCH`). The 18 extensions take their own pins through `per_major`. Postgres 18 computes
+and Neon's tag `neon-packaging-v0.4.0` on the `pg18-pg19` branch (`NEON_BRANCH`). The 18 extensions take their own pins through `per_major`. Postgres 18 computes
 must run with `io_method=sync`: the compute refuses `worker` and `io_uring`. Postgres 19 is not
 supported. There are no known gaps for 18 in the build.
 
-Sources this release was verified with (the branches are not tagged or pinned; the build default is still the moving branch):
+Sources this release was verified with, tagged `neon-packaging-v0.4.0` in both forks; `NEON_BRANCH` and the Jenkins default point at that tag:
 
 - Neon: `EvgeniyPatlan/neon` `pg18-pg19` @ `2997362580ffb397510f0efb506a5d0dc664dc0f`
 - Postgres 18: `EvgeniyPatlan/postgres` `REL_18_STABLE_neon` @ `423967a9d6f7b845e4b3b9d06652c978bccd2c55`
 
-To rebuild exactly these, pass the Neon sha with `--branch=` (or `NEON_BRANCH`); Neon's `vendor/postgres-v18` gitlink selects the Postgres commit.
+A default run rebuilds exactly these; Neon's `vendor/postgres-v18` gitlink selects the Postgres commit. To build another Neon commit, pass a branch, tag or sha with `--branch=` (or `NEON_BRANCH`).
 
 The Postgres minors, extension versions and package set for 14-17 are unchanged from `v0.3.1`. The
 Neon components built for them (`neon-storage`, the `-neon` extension, `-walredo` and the compute
