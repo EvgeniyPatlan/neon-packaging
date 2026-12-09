@@ -50,11 +50,21 @@ def sha: isstr and test("^[0-9a-f]{64}$");
 def httpsurl: isstr and test("\\Ahttps://[^\\s$]+\\z");
 def debname: isstr and test("^[a-z0-9][a-z0-9+.-]*$");
 def strlist(f): type == "array" and all(.[]; f);
+def urlsha_probs($p):
+  [ (if (.url | httpsurl) then empty else "\($p).url: must be an https:// URL without whitespace or $" end),
+    (if (.sha256 | sha) then empty else "\($p).sha256: must be 64 lowercase hex chars" end) ];
+# source: {url, sha256} plus an optional fallback {url, sha256}: a second download location
+# of the same release, tried only when the primary download fails.
 def src_probs($p):
   if type != "object" then ["\($p): must be a map {url, sha256}"]
   else
-    [ (if (.url | httpsurl) then empty else "\($p).url: must be an https:// URL without whitespace or $" end),
-      (if (.sha256 | sha) then empty else "\($p).sha256: must be 64 lowercase hex chars" end) ]
+    urlsha_probs($p)
+    + (if has("fallback") then
+         (.fallback | if type != "object" then ["\($p).fallback: must be a map {url, sha256}"]
+                      else urlsha_probs("\($p).fallback")
+                           + [ keys[] | select(. != "url" and . != "sha256") | "\($p).fallback.\(.): not allowed (url, sha256 only)" ]
+                      end)
+       else [] end)
   end;
 # copyright: the upstream holder lines, verbatim (DEP-5 Copyright field), no e-mail addresses
 def copyright_probs($p):
@@ -274,7 +284,11 @@ ext_entry_json() {
     | if $e == null then ("unknown extension \($n)\n" | halt_error(3))
       elif (($e.pg_majors // []) | map(tostring) | index($nn)) == null
       then ("\($n) does not support PG major \($nn)\n" | halt_error(1))
-      else (($e | del(.per_major)) * (($e.per_major // {})[$nn] // {}))
+      else (($e.per_major // {})[$nn] // {}) as $o
+        # deep merge, except that a per_major source replaces the base source whole (its
+        # fallback must never be the base release'"'"'s)
+        | (($e | del(.per_major)) * ($o | del(.source)))
+          + (if ($o | has("source")) then {source: $o.source} else {} end)
       end' <<<"$json" || rc=$?
   return "$rc"
 }
@@ -383,7 +397,9 @@ ext_plan() {
   for n in "${order[@]}"; do printf '%s\n' "${row[$n]}"; done
 }
 
-# ext_entry_hashes FILE SELECTION: name<TAB>NN<TAB>sha256 of the merged entry JSON.
+# ext_entry_hashes FILE SELECTION: name<TAB>NN<TAB>sha256 of the merged entry JSON, without
+# source.fallback: the fallback is another download location of the same pinned release (the
+# primary url and sha256 stay in the hash), so adding or moving one rebuilds nothing.
 ext_entry_hashes() {
   local file="${1:?usage: ext_entry_hashes FILE SELECTION}" sel="${2:?}" plan n majors nn h json
   plan="$(ext_plan "$file" "$sel")" || return 1
@@ -391,7 +407,7 @@ ext_entry_hashes() {
   while IFS=$'\t' read -r n _ majors _; do
     for nn in $majors; do
       json="$(ext_entry_json "$file" "$n" "$nn")" || return 1
-      h="$(sha256sum <<<"$json")"
+      h="$(jq -cS 'del(.source.fallback)' <<<"$json" | sha256sum)"
       printf '%s\t%s\t%s\n' "$n" "$nn" "${h%% *}"
     done
   done <<<"$plan"

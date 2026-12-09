@@ -199,14 +199,25 @@ install_deps() {
 
 # --- get_sources ------------------------------------------------------
 
-# fetch_verified URL SHA256 FILE -> downloads and verifies; removes FILE and dies on any failure
-fetch_verified() {
-  local url="$1" want="$2" out="$3" got
+# fetch_only URL FILE -> downloads (with retries); removes FILE and returns 1 on failure
+fetch_only() {
+  local url="$1" out="$2"
   log_info "$EXT_NAME v$PG_MAJOR: fetching $url"
   if ! curl -fsSL --retry 3 --proto '=https,file' --proto-redir '=https' -o "$out" "$url"; then
     rm -f "$out"
-    ext_die "download failed for $url"
+    return 1
   fi
+}
+
+# fetch_verified URL SHA256 FILE -> downloads and verifies; removes FILE and dies on any failure
+fetch_verified() {
+  fetch_only "$1" "$3" || ext_die "download failed for $1"
+  verify_sha "$@"
+}
+
+# verify_sha URL SHA256 FILE -> removes FILE and dies unless its sha256 is SHA256
+verify_sha() {
+  local url="$1" want="$2" out="$3" got
   got="$(sha256sum "$out" | cut -d' ' -f1)"
   if [[ "$got" != "$want" ]]; then
     rm -f "$out"
@@ -373,6 +384,62 @@ write_props() {
   mv -f "$PROPS.part" "$PROPS"
 }
 
+# fallback_top URL -> the top-level directory a tarball at URL is expected to have: its file
+# name without the archive suffix (postgis-3.6.4.tar.gz -> postgis-3.6.4)
+fallback_top() {
+  local b="${1%%\?*}"
+  b="${b##*/}"
+  b="${b%.tar.gz}" b="${b%.tgz}" b="${b%.tar.xz}" b="${b%.tar.bz2}"
+  printf '%s\n' "$b"
+}
+
+# check_fallback_tree FILE URL TOP -> dies unless every member of the tarball FILE (from the
+# fallback URL) is TOP or below it: a repack of another release or layout is refused before
+# extraction
+check_fallback_tree() {
+  local file="$1" url="$2" top="$3" tops
+  tops="$(tar -tf "$file" | cut -d/ -f1 | LC_ALL=C sort -u)" || ext_die "cannot list fallback $url"
+  [[ "$tops" == "$top" ]] || ext_die "fallback $url: top-level directory is not $top (got: ${tops//$'\n'/ })"
+}
+
+# fetch_main_source DL STAGE -> downloads, verifies and extracts the entry's source into STAGE
+# and sets SOURCE_URL / SOURCE_SHA256 to the one used. The primary comes first; only if its
+# download fails (after curl's retries) is source.fallback tried. A sha256 mismatch on either is
+# never a reason to fall back: it dies.
+fetch_main_source() {
+  local dl="$1" stage="$2" url sha furl fsha file used
+  url="$(entry_field '.source.url')"
+  sha="$(entry_field '.source.sha256')"
+  furl="$(entry_field '.source.fallback.url // ""')"
+  fsha="$(entry_field '.source.fallback.sha256 // ""')"
+  file="$dl/$(basename "${url%%\?*}")"
+  if fetch_only "$url" "$file"; then
+    verify_sha "$url" "$sha" "$file"
+    used=primary
+  elif [[ -n "$furl" ]]; then
+    log_warn "$EXT_NAME v$PG_MAJOR: download failed for $url; trying the fallback $furl"
+    file="$dl/fallback-source"
+    fetch_verified "$furl" "$fsha" "$file"
+    check_fallback_tree "$file" "$furl" "$(fallback_top "$url")"
+    url="$furl" sha="$fsha" used=fallback
+  else
+    ext_die "download failed for $url"
+  fi
+  tar -xf "$file" -C "$stage" --strip-components=1 ||
+    ext_die "cannot extract $url"
+  [[ -n "$(ls -A "$stage")" ]] || ext_die "$url is empty"
+  if [[ "$used" == fallback && "$TYPE" == autotools && "$(entry_field '.autogen // false')" != true &&
+    ! -f "$stage/configure" ]]; then
+    ext_die "fallback $url has no configure script"
+  fi
+  if [[ "$used" == fallback ]]; then
+    log_info "$EXT_NAME v$PG_MAJOR: source from the fallback $url (sha256 $sha)"
+  else
+    log_info "$EXT_NAME v$PG_MAJOR: source from $url (sha256 $sha)"
+  fi
+  SOURCE_URL="$url" SOURCE_SHA256="$sha"
+}
+
 get_sources() {
   local stage dl url sha file tarball n i dest
   stage="$SRCROOT/$PRODUCT-$VERSION"
@@ -391,14 +458,7 @@ get_sources() {
   rm -rf "$dl" "$stage"
   mkdir -p "$dl" "$stage" "$WORKDIR/source_tarball" "$WORKDIR/extensions"
 
-  url="$(entry_field '.source.url')"
-  sha="$(entry_field '.source.sha256')"
-  file="$dl/$(basename "${url%%\?*}")"
-  fetch_verified "$url" "$sha" "$file"
-  tar -xf "$file" -C "$stage" --strip-components=1 ||
-    ext_die "cannot extract $url"
-  [[ -n "$(ls -A "$stage")" ]] || ext_die "$url is empty"
-  SOURCE_URL="$url" SOURCE_SHA256="$sha"
+  fetch_main_source "$dl" "$stage"
 
   n="$(entry_field '(.extra_sources // []) | length')"
   for ((i = 0; i < n; i++)); do

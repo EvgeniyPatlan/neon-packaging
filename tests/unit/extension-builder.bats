@@ -1178,3 +1178,95 @@ add_copyright_extra() {
   [ "$(copyright_stanzas "$c" | paste -sd,)" = \
     "BSD-3-Clause,IUPAC-InChI-Trust-1.0+,BSD-3-Clause-Novartis,MIT,public-domain-NCBI,BSL-1.0,PostgreSQL" ]
 }
+
+# --- source.fallback (a second URL with its own sha256, tried only when the primary download fails)
+
+# fallback_setup [TOP] [WITH_CONFIGURE]: an autotools entry "fb" whose primary file://$T/fb-1.0.tar.gz
+# does not exist yet and whose fallback is an .tar.xz with top dir TOP (default fb-1.0)
+fallback_setup() {
+  local top="${1:-fb-1.0}" conf="${2:-1}"
+  mkdir -p "$T/fbup/$top"
+  printf 'default_version = 1.0\n' >"$T/fbup/$top/fb.control"
+  if [ "$conf" = 1 ]; then printf '#!/bin/sh\n' >"$T/fbup/$top/configure"; fi
+  tar -C "$T/fbup" -cJf "$T/fb.orig.tar.xz" "$top"
+  FSHA="$(sha256sum "$T/fb.orig.tar.xz" | cut -d' ' -f1)"
+  # the primary (when a test creates it): same tree as a .tar.gz
+  tar -C "$T/fbup" -czf "$T/fb-src.tar.gz" "$top"
+  PSHA="$(sha256sum "$T/fb-src.tar.gz" | cut -d' ' -f1)"
+  cat >>"$T/m.yaml" <<YAML
+  fb:
+    version: "1.0"
+    source:
+      url: "file://$T/fb-1.0.tar.gz"
+      sha256: $PSHA
+      fallback: {url: "file://$T/fb.orig.tar.xz", sha256: $FSHA}
+    type: autotools
+    pg_majors: [17]
+    control: fb
+    trusted: false
+    license: MIT
+    copyright: ["Copyright (c) 2016 Fb Author"]
+YAML
+}
+
+@test "fallback: used when the primary download fails; logged, verified, recorded in the properties" {
+  fallback_setup
+  run build fb --get_sources=1
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"fb v17: download failed for file://$T/fb-1.0.tar.gz; trying the fallback file://$T/fb.orig.tar.xz"* ]]
+  [[ "$output" == *"fb v17: source from the fallback file://$T/fb.orig.tar.xz"* ]]
+  grep -qx "SOURCE_URL=file://$T/fb.orig.tar.xz" "$W/extensions/fb-17.properties"
+  grep -qx "SOURCE_SHA256=$FSHA" "$W/extensions/fb-17.properties"
+  tar -tzf "$W"/source_tarball/neon-postgresql-17-fb_1.0.orig.tar.gz | grep -qx 'neon-postgresql-17-fb-1.0/configure'
+}
+
+@test "fallback: a sha256 mismatch of the fallback is a hard failure" {
+  fallback_setup
+  sed -i "s/sha256: $FSHA/sha256: $BAD/" "$T/m.yaml"
+  run build fb --get_sources=1
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"fb v17: sha256 mismatch for file://$T/fb.orig.tar.xz: expected $BAD got $FSHA"* ]]
+  [ -z "$(ls "$W"/extensions 2>/dev/null)" ]
+  [ -z "$(ls "$W"/source_tarball 2>/dev/null)" ]
+}
+
+@test "fallback: the primary is preferred when it downloads; a primary sha256 mismatch never falls back" {
+  fallback_setup
+  cp "$T/fb-src.tar.gz" "$T/fb-1.0.tar.gz"
+  rm -f "$T/fb.orig.tar.xz"
+  run build fb --get_sources=1
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"fb v17: source from file://$T/fb-1.0.tar.gz"* ]]
+  [[ "$output" != *"trying the fallback"* ]]
+  grep -qx "SOURCE_URL=file://$T/fb-1.0.tar.gz" "$W/extensions/fb-17.properties"
+  printf 'tampered\n' >>"$T/fb-1.0.tar.gz"
+  run build fb --get_sources=1
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"fb v17: sha256 mismatch for file://$T/fb-1.0.tar.gz"* ]]
+  [[ "$output" != *"trying the fallback"* ]]
+}
+
+@test "fallback: an entry without one dies on a failed download as before" {
+  sed -i "s|file://$T/ext.tar.gz|file://$T/missing.tar.gz|" "$T/m.yaml"
+  run build a --get_sources=1
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"a v17: download failed for file://$T/missing.tar.gz"* ]]
+  [[ "$output" != *"fallback"* ]]
+  [ -z "$(ls "$W"/extensions 2>/dev/null)" ]
+}
+
+@test "fallback: a tree whose top dir is not the primary's name fails clearly" {
+  fallback_setup other-2.0
+  run build fb --get_sources=1
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"fb v17: fallback file://$T/fb.orig.tar.xz: top-level directory is not fb-1.0"* ]]
+  [ -z "$(ls "$W"/extensions 2>/dev/null)" ]
+}
+
+@test "fallback: an autotools tree without configure fails clearly" {
+  fallback_setup fb-1.0 0
+  run build fb --get_sources=1
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"fb v17: fallback file://$T/fb.orig.tar.xz has no configure script"* ]]
+  [ -z "$(ls "$W"/extensions 2>/dev/null)" ]
+}

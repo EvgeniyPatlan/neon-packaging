@@ -36,7 +36,9 @@ setup() {
     bad-control-list-item:control per-major-bad-field:per_major.17.make_args bad-per-major-control:per_major.19.control \
     bad-per-major-build-depends:per_major.19.build_depends \
     bad-copyright-extra-license:copyright_extra bad-copyright-extra-files:copyright_extra \
-    bad-copyright-extra-extra-key:copyright_extra; do
+    bad-copyright-extra-extra-key:copyright_extra bad-source-fallback-sha:source.fallback.sha256 \
+    bad-per-major-source-fallback-url:per_major.17.source.fallback.url \
+    bad-source-fallback-extra-key:source.fallback.mirror; do
     f="${pair%%:*}"
     field="${pair##*:}"
     run ext_validate "$FX/$f.yaml"
@@ -532,6 +534,56 @@ setup() {
   [ "$(jq -r '.build_depends | index("libgmp-dev")' <<<"$output")" = null ]
 }
 
+@test "ext_validate: source.fallback {url, sha256}; a per_major source replaces the base source whole" {
+  run ext_validate "$FX/source-fallback.yaml"
+  [ "$status" -eq 0 ]
+  run ext_entry_json "$FX/source-fallback.yaml" a 19
+  [ "$(jq -r .source.fallback.url <<<"$output")" = "https://mirror.example.invalid/a_2.0.orig.tar.xz" ]
+  run ext_entry_json "$FX/source-fallback.yaml" a 17
+  [ "$(jq -r '.source.url + " " + .source.fallback.url' <<<"$output")" = \
+    "https://example.invalid/a-1.0.tar.gz https://mirror.example.invalid/a_1.0.orig.tar.xz" ]
+  # 18 overrides source without a fallback: the base (2.0) fallback must not leak into it
+  run ext_entry_json "$FX/source-fallback.yaml" a 18
+  [ "$(jq -c '.source | keys' <<<"$output")" = '["sha256","url"]' ]
+}
+
+@test "ext_entry_hashes: the fallback is not part of the entry hash (adding one rebuilds nothing)" {
+  local plain="$BATS_TEST_TMPDIR/plain.yaml"
+  grep -v 'fallback:' "$FX/source-fallback.yaml" >"$plain"
+  run ext_entry_json "$plain" a 17
+  [ "$(jq 'has("source") and (.source | has("fallback") | not)' <<<"$output")" = true ]
+  [ "$(ext_entry_hashes "$FX/source-fallback.yaml" all)" = "$(ext_entry_hashes "$plain" all)" ]
+  # but the primary still is
+  sed -i 's|a-1.0.tar.gz|a-1.0b.tar.gz|' "$plain"
+  [ "$(ext_entry_hashes "$FX/source-fallback.yaml" all | grep -P '^a\t17\t')" != "$(ext_entry_hashes "$plain" all | grep -P '^a\t17\t')" ]
+}
+
+@test "the real manifest: every postgis source has a snapshot.debian.org fallback (Debian's +dfsg orig tarball)" {
+  local row nn url sha
+  # major | fallback url | sha256 (downloaded and hashed 2026-12-09; snapshot serves by the file's sha1)
+  for row in \
+    "14|https://snapshot.debian.org/file/29eb207ccb4696b3d84ab1427507d1e124b9ccda|a07708e7b51e3d0c4d845c68333221cc5be03dc4df9a0bae43a60f148ccd5239" \
+    "15|https://snapshot.debian.org/file/29eb207ccb4696b3d84ab1427507d1e124b9ccda|a07708e7b51e3d0c4d845c68333221cc5be03dc4df9a0bae43a60f148ccd5239" \
+    "16|https://snapshot.debian.org/file/29eb207ccb4696b3d84ab1427507d1e124b9ccda|a07708e7b51e3d0c4d845c68333221cc5be03dc4df9a0bae43a60f148ccd5239" \
+    "17|https://snapshot.debian.org/file/a7944dcfd2d70636c968c2a2b87720248a889856|d90b9c772321b881bb7ad3620e85831d2fd5643c0e3b89ad472d9aa273988279" \
+    "18|https://snapshot.debian.org/file/0dd6bca8e47297036cafb8e30fb113b7dce3f254|fb68cdc54bae26fc0618a75d0f45f0cb05f7dddadf8ef7a15290b8066c9485a6" \
+    "19|https://snapshot.debian.org/file/04c1ead414ab074f310c6a443d10f2e9f6c70584|0aeb86daa3c444ae7835b207f540e173e32243d155f09fc0ec950cac887de97c"; do
+    IFS='|' read -r nn url sha <<<"$row"
+    run ext_entry_json "$M" postgis "$nn"
+    [ "$status" -eq 0 ]
+    [ "$(jq -r '.source.fallback.url + " " + .source.fallback.sha256' <<<"$output")" = "$url $sha" ]
+  done
+  # no other entry has a fallback on any major
+  local n majors with=""
+  while IFS=$'\t' read -r n _ majors _; do
+    for nn in $majors; do
+      run ext_entry_json "$M" "$n" "$nn"
+      [ "$(jq '.source | has("fallback")' <<<"$output")" = false ] || with+="$n:$nn "
+    done
+  done < <(ext_plan "$M" all)
+  [ "$with" = "postgis:14 postgis:15 postgis:16 postgis:17 postgis:18 postgis:19 " ]
+}
+
 @test "the real manifest: 14-18 resolve exactly as the v0.4.0 tag (the whole resolved entry and the plan columns)" {
   local old="$BATS_TEST_TMPDIR/extensions-v0.4.0.yaml" n nn a b
   git -C "$ROOT" show v0.4.0:common/extensions.yaml >"$old"
@@ -550,7 +602,14 @@ setup() {
       a="$(jq -cS 'del(.pg_majors)' <<<"$output")"
       run ext_entry_json "$M" "$n" "$nn"
       [ "$status" -eq 0 ]
-      b="$(jq -cS 'del(.pg_majors)' <<<"$output")"
+      # The one other permitted difference: postgis gained source.fallback (a second download
+      # location for the same pinned release; checked in its own test above, and not part of
+      # the entry hash). Every other field of every entry must still be identical.
+      if [ "$n" = postgis ]; then
+        b="$(jq -cS 'del(.pg_majors, .source.fallback)' <<<"$output")"
+      else
+        b="$(jq -cS 'del(.pg_majors)' <<<"$output")"
+      fi
       if [ "$a" != "$b" ]; then echo "$n $nn: v0.4.0 $a, now $b" >&2; false; fi
     done
   done < <(yq -r '.extensions | keys | .[]' "$old")

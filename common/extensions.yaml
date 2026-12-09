@@ -3,7 +3,10 @@
 #
 # Per entry (see extensions/lib/manifest.sh for the authoritative checks):
 #   version        string, Debian upstream version (quote it: "1.0")
-#   source         {url, sha256}; sha256 is of the downloaded file
+#   source         {url, sha256, fallback?}; sha256 is of the downloaded file. fallback {url,
+#                  sha256}: another location of the same release, tried only when the primary
+#                  download fails; not part of the entry hash. per_major.NN.source REPLACES the
+#                  base source whole
 #   extra_sources  [{url, sha256, dest, extract?}]; dest is relative to the source root. With
 #                  extract: true the .tar.gz is unpacked into the directory dest (top level
 #                  stripped; absolute, .. and escaping-link members are refused)
@@ -769,10 +772,16 @@ extensions:
     # One package with all seven controls (upstream compute ships them together). The
     # loaders and man pages stay, under /opt/neon/vNN/{bin,share/man/man1}.
     # Base values are the newest major; every major is listed explicitly below.
+    # source.fallback: Debian's postgis_<version>+dfsg.orig.tar.xz on snapshot.debian.org (by its
+    # sha1; permanent), used only when download.osgeo.org fails. Its tree equals the osgeo
+    # tarball's except that Debian's repack drops extras/ogc_test_suite (not built or installed).
     version: "3.7.0"
     source:
       url: https://download.osgeo.org/postgis/source/postgis-3.7.0.tar.gz
       sha256: 832bbf50f2b6f57fab053bc9676b3bfe641e5bf966cdcb28c7926f8d4b3c5e04
+      fallback:
+        url: https://snapshot.debian.org/file/04c1ead414ab074f310c6a443d10f2e9f6c70584
+        sha256: 0aeb86daa3c444ae7835b207f540e173e32243d155f09fc0ec950cac887de97c
     license: GPL-2+
     copyright:
       - "Copyright (C) 2001-2006 Refractions Research Inc."
@@ -786,6 +795,9 @@ extensions:
         source:
           url: https://download.osgeo.org/postgis/source/postgis-3.3.3.tar.gz
           sha256: 74eb356e3f85f14233791013360881b6748f78081cc688ff9d6f0f673a762d13
+          fallback:
+            url: https://snapshot.debian.org/file/29eb207ccb4696b3d84ab1427507d1e124b9ccda
+            sha256: a07708e7b51e3d0c4d845c68333221cc5be03dc4df9a0bae43a60f148ccd5239
         patches:
           - overrides/postgis/patches/postgis-3.3-restore-script-executable.patch
       15:
@@ -794,6 +806,9 @@ extensions:
         source:
           url: https://download.osgeo.org/postgis/source/postgis-3.3.3.tar.gz
           sha256: 74eb356e3f85f14233791013360881b6748f78081cc688ff9d6f0f673a762d13
+          fallback:
+            url: https://snapshot.debian.org/file/29eb207ccb4696b3d84ab1427507d1e124b9ccda
+            sha256: a07708e7b51e3d0c4d845c68333221cc5be03dc4df9a0bae43a60f148ccd5239
         patches:
           - overrides/postgis/patches/postgis-3.3-restore-script-executable.patch
       16:
@@ -802,6 +817,9 @@ extensions:
         source:
           url: https://download.osgeo.org/postgis/source/postgis-3.3.3.tar.gz
           sha256: 74eb356e3f85f14233791013360881b6748f78081cc688ff9d6f0f673a762d13
+          fallback:
+            url: https://snapshot.debian.org/file/29eb207ccb4696b3d84ab1427507d1e124b9ccda
+            sha256: a07708e7b51e3d0c4d845c68333221cc5be03dc4df9a0bae43a60f148ccd5239
         patches:
           - overrides/postgis/patches/postgis-3.3-restore-script-executable.patch
       17:
@@ -810,6 +828,9 @@ extensions:
         source:
           url: https://download.osgeo.org/postgis/source/postgis-3.5.0.tar.gz
           sha256: ca698a22cc2b2b3467ac4e063b43a28413f3004ddd505bdccdd74c56a647f510
+          fallback:
+            url: https://snapshot.debian.org/file/a7944dcfd2d70636c968c2a2b87720248a889856
+            sha256: d90b9c772321b881bb7ad3620e85831d2fd5643c0e3b89ad472d9aa273988279
       # 3.6.4 requires PostgreSQL 12-18; 14-17 stay on neon's pins (3.3.3 / 3.5.0) so
       # existing databases keep loading the postgis library they were created with.
       18:
@@ -818,6 +839,9 @@ extensions:
         source:
           url: https://download.osgeo.org/postgis/source/postgis-3.6.4.tar.gz
           sha256: ed8dc6679f1e06f7b113592b04cde2a7e00f1b1e681294c8ca2204058990cec6
+          fallback:
+            url: https://snapshot.debian.org/file/0dd6bca8e47297036cafb8e30fb113b7dce3f254
+            sha256: fb68cdc54bae26fc0618a75d0f45f0cb05f7dddadf8ef7a15290b8066c9485a6
       # 3.7.0 is the first release with 19 support (PostgreSQL 14-19). It no longer ships
       # address_standardizer or postgis_tiger_geocoder (moved to their own repositories),
       # so 19 has four controls. Built against trixie's SFCGAL 2.0.0 like 14-18: the
@@ -828,6 +852,9 @@ extensions:
         source:
           url: https://download.osgeo.org/postgis/source/postgis-3.7.0.tar.gz
           sha256: 832bbf50f2b6f57fab053bc9676b3bfe641e5bf966cdcb28c7926f8d4b3c5e04
+          fallback:
+            url: https://snapshot.debian.org/file/04c1ead414ab074f310c6a443d10f2e9f6c70584
+            sha256: 0aeb86daa3c444ae7835b207f540e173e32243d155f09fc0ec950cac887de97c
         control:
           - postgis
           - postgis_raster

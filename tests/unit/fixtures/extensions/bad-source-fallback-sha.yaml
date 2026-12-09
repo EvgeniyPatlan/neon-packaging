@@ -1,0 +1,24 @@
+extensions:
+  a:
+    version: "2.0"
+    source:
+      url: https://example.invalid/a-2.0.tar.gz
+      sha256: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+      fallback: {url: https://mirror.example.invalid/a_2.0.orig.tar.xz, sha256: nothex}
+    license: PostgreSQL
+    copyright: ["Copyright (c) 2010-2024, A"]
+    type: autotools
+    pg_majors: [17, 18, 19]
+    per_major:
+      17:
+        version: "1.0"
+        source:
+          url: https://example.invalid/a-1.0.tar.gz
+          sha256: cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+          fallback: {url: https://mirror.example.invalid/a_1.0.orig.tar.xz, sha256: dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd}
+      18:
+        # a per_major source replaces the base source whole: no fallback is inherited
+        version: "1.5"
+        source: {url: https://example.invalid/a-1.5.tar.gz, sha256: cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc}
+    control: a
+    trusted: true

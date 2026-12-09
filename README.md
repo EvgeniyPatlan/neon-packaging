@@ -200,7 +200,7 @@ Do not list the automatically added tools in `build_depends`.
 
 Manifest fields, per entry:
 
-- Required: `version`, `source {url, sha256}`, `type` (`pgxs | cmake | autotools`), `pg_majors`,
+- Required: `version`, `source {url, sha256, fallback?}`, `type` (`pgxs | cmake | autotools`), `pg_majors`,
   `license`, `copyright`, and `control`.
 - `control` is one control name, a list of them (one package that ships several extensions, e.g.
   postgis's seven), or `null` with `test.skip_create`. `trusted: true` applies to all of them. A
@@ -230,11 +230,18 @@ Manifest fields, per entry:
   with its top level stripped, its links checked again on disk, and moved to `dest`, which must
   be absent or empty. The deb phase runs with `--network=none`, so everything a cmake or configure
   step would download must be an extra source.
+- `source.fallback: {url, sha256}`: a second location of the same release (postgis: Debian's
+  `+dfsg` orig tarball on snapshot.debian.org). It is tried only when the primary download fails
+  after curl's retries, and the log says which source was used (`source from ...`). It must have
+  the primary's top-level directory (its file name without the archive suffix), and for an
+  autotools entry without `autogen` a `configure` script; a sha256 mismatch on either source is
+  a hard failure. The fallback is left out of the entry hash, so adding one rebuilds nothing.
 - `per_major: {NN: {...}}` may override `version`, `source`, `patches`, `copyright`,
   `copyright_extra`, `extra_sources`, `cmake_args` and `configure_args` for one major. It is
-  merged over the entry with jq's recursive merge (`*`): maps merge key by key (a per-major
-  `source` giving only `url` keeps the base `sha256`), while lists and strings replace the base
-  value entirely (a per-major `cmake_args` must repeat every flag it still needs).
+  merged over the entry with jq's recursive merge (`*`): maps merge key by key, except `source`,
+  which a per-major `source` replaces whole (so the base release's `fallback` never applies to
+  another release), while lists and strings replace the base value entirely (a per-major
+  `cmake_args` must repeat every flag it still needs).
 
 ### cmake and autotools entries (batches b and c)
 
