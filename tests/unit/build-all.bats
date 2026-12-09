@@ -92,30 +92,30 @@ teardown() { rm -rf "$T" "$FIX"; }
 @test "neon stage selects all pg majors" {
   run "$BA" --builddir="$T" --dry_run --stages=neon --pg_majors=15
   [ "$status" -eq 0 ]
-  [[ "$output" == *"effective pg_majors: 14 15 16 17 18"* ]]
+  [[ "$output" == *"effective pg_majors: 14 15 16 17 18 19"* ]]
   [[ "$output" == *"neon stage selected: building all pg_majors"* ]]
 }
 
-@test "neon stage widens --pg_majors=14 to 14-18 but EXT_MAJORS stays 14" {
+@test "neon stage widens --pg_majors=14 to 14-19 but EXT_MAJORS stays 14" {
   run "$BA" --builddir="$T" --dry_run --stages=neon --pg_majors=14
   [ "$status" -eq 0 ]
-  [[ "$output" == *"effective pg_majors: 14 15 16 17 18"* ]]
+  [[ "$output" == *"effective pg_majors: 14 15 16 17 18 19"* ]]
   run bash -c 'source "$1/build-all.sh"; PG_SEL=14; SELECTED=(neon); effective_majors; echo "E=$EFFECTIVE_MAJORS X=$EXT_MAJORS"' _ "$ROOT"
   [ "$status" -eq 0 ]
-  [[ "$output" == *"E=14 15 16 17 18 X=14" ]]
+  [[ "$output" == *"E=14 15 16 17 18 19 X=14" ]]
 }
 
 @test "neon stage with all majors given logs no notice" {
   run "$BA" --builddir="$T" --dry_run --stages=postgres,neon
   [ "$status" -eq 0 ]
-  [[ "$output" == *"effective pg_majors: 14 15 16 17 18"* ]]
+  [[ "$output" == *"effective pg_majors: 14 15 16 17 18 19"* ]]
   [[ "$output" != *"neon stage selected"* ]]
 }
 
 @test "no neon stage: majors are left alone" {
   run "$BA" --builddir="$T" --dry_run --stages=postgres --pg_majors=15
   [[ "$output" == *"effective pg_majors: 15"* ]]
-  [[ "$output" != *"effective pg_majors: 14 15 16 17 18"* ]]
+  [[ "$output" != *"effective pg_majors: 14 15 16 17 18 19"* ]]
 }
 
 @test "effective majors are part of the stage hash" {
@@ -131,7 +131,7 @@ teardown() { rm -rf "$T" "$FIX"; }
 fake_dev_debs() {
   local nn
   mkdir -p "$T/repo"
-  for nn in 14 15 16 17 18; do
+  for nn in 14 15 16 17 18 19; do
     printf 'VERSION=%s.1+neon1\n' "$nn" >"$T/neon-postgresql-$nn.properties"
     echo "deb $nn" >"$T/repo/neon-postgresql-$nn-dev_$nn.1+neon1-1.trixie_amd64.deb"
   done
@@ -254,7 +254,7 @@ fake_dev_debs() {
   local nn
   mkdir -p "$T/repo"
   printf 'VERSION=0.1\n' >"$T/neon.properties"
-  for nn in 14 15 16 17 18; do
+  for nn in 14 15 16 17 18 19; do
     printf 'VERSION=%s.1+neon1\n' "$nn" >"$T/neon-postgresql-$nn.properties"
     for p in neon-postgresql-$nn neon-postgresql-$nn-neon neon-postgresql-$nn-walredo; do
       v="${nn}.1+neon1"; [[ $p == *-neon || $p == *-walredo ]] && v=0.1
@@ -637,7 +637,7 @@ ext_props() {
 
 @test "write-manifest lists the built extensions and the known gaps" {
   local nn
-  for nn in 14 15 16 17 18; do printf 'PG_SHA=cafe%s\n' "$nn" >"$T/neon-postgresql-$nn.properties"; done
+  for nn in 14 15 16 17 18 19; do printf 'PG_SHA=cafe%s\n' "$nn" >"$T/neon-postgresql-$nn.properties"; done
   ext_props pgjwt 17 pgjwt 0.2.0+gitf3d82fd
   ext_props unit 16 unit 7.9
   # hypopg v17 failed in the deb phase: properties exist, the package was not built
@@ -655,7 +655,7 @@ ext_props() {
   [ "$(jq -r '.known_gaps[0].name' "$m")" = hypopg ]
   [ "$(jq -c '.known_gaps[0]' "$m")" = '{"name":"hypopg","pg_major":"17","phase":"deb","reason":"make failed: x"}' ]
   # pg_submodules ignores extensions/*.properties
-  [ "$(jq -r '.pg_submodules | keys | join(" ")' "$m")" = "14 15 16 17 18" ]
+  [ "$(jq -r '.pg_submodules | keys | join(" ")' "$m")" = "14 15 16 17 18 19" ]
 }
 
 @test "write-manifest without an extensions dir has empty extensions and known_gaps" {

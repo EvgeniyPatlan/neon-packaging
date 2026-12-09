@@ -15,15 +15,15 @@ setup() {
   done
 }
 
-@test "pg_patches: 17 and 18 use the pg17 pg_stat_statements patch" {
-  for PG_MAJOR in 17 18; do
+@test "pg_patches: 17, 18 and 19 use the pg17 pg_stat_statements patch" {
+  for PG_MAJOR in 17 18 19; do
     [ "$(pg_patches)" = "pg_stat_statements_pg17.patch postgres_fdw.patch" ]
   done
 }
 
 @test "pg_patches: an unknown major dies" {
-  PG_MAJOR=19
+  PG_MAJOR=20
   run pg_patches
   [ "$status" -ne 0 ]
-  [[ "$output" == *"no contrib patch set defined for postgres 19"* ]]
+  [[ "$output" == *"no contrib patch set defined for postgres 20"* ]]
 }

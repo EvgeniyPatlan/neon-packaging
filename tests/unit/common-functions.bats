@@ -42,7 +42,7 @@ teardown() { rm -rf "$T"; }
   [ "$SDEB" = 0 ]
   [ "$DEB" = 0 ]
   [ "$INSTALL" = 0 ]
-  [ "$BRANCH" = neon-packaging-v0.4.0 ]
+  [ "$BRANCH" = pg19 ]
   [ "$REPO" = "$NEON_REPO" ]
 }
 
@@ -143,7 +143,7 @@ CTL
 }
 
 @test "versions.sh defaults and digests" {
-  [ "$PG_MAJORS" = "14 15 16 17 18" ]
+  [ "$PG_MAJORS" = "14 15 16 17 18 19" ]
   [ "$RUST_VERSION" = 1.88.0 ]
   [[ "$DEBIAN_IMAGE" == debian:trixie@sha256:* ]]
   [[ "$DEBIAN_SLIM_IMAGE" == debian:trixie-slim@sha256:* ]]
