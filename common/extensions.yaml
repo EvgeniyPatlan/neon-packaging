@@ -107,7 +107,7 @@ extensions:
       - "Portions Copyright (c) 1996-2024, PostgreSQL Global Development Group"
       - "Portions Copyright (c) 1994, The Regents of the University of California"
     type: pgxs
-    pg_majors: [14, 15, 16, 17, 18]
+    pg_majors: [14, 15, 16, 17, 18, 19]
     # Upstream's test-only patches (pg_hint_plan_v16/v17.patch) are deliberately not applied.
     per_major:
       14:
@@ -151,6 +151,15 @@ extensions:
         source:
           url: https://github.com/ossc-db/pg_hint_plan/archive/refs/tags/REL18_1_8_0.tar.gz
           sha256: c3d8aa1e468b6b8371fb09d971152b9ac1610118fbd0c76c7e308e88a1cc0ef7
+      19:
+        copyright:
+          - "Copyright (c) 2012-2026, NIPPON TELEGRAPH AND TELEPHONE CORPORATION"
+          - "Portions Copyright (c) 1996-2026, PostgreSQL Global Development Group"
+          - "Portions Copyright (c) 1994, The Regents of the University of California"
+        version: "1.9.0"
+        source:
+          url: https://github.com/ossc-db/pg_hint_plan/archive/refs/tags/REL19_1_9_0.tar.gz
+          sha256: dec53df4a4a1119adcacdbb324859639c7105ee93dca7b499b3b1c6669386383
     control: pg_hint_plan
     trusted: true
 
@@ -168,10 +177,16 @@ extensions:
     # 1.0 (17) hooks ExecutorStart as returning bool on >= 18, but the PG18 hook returns void
     # (vendor/postgres-v18 executor.h), so 1.0 does not build there. No release has the fix:
     # 18 pins upstream's newest commit, which uses the void hook.
-    pg_majors: [17, 18]
+    pg_majors: [17, 18, 19]
     per_major:
       18:
         # Commit-pinned: <control default_version>+git<sha7>.
+        version: "1.0+gite24652f"
+        source:
+          url: https://github.com/knizhnik/online_advisor/archive/e24652f824ffac872141634394ea76320fbae4f0.tar.gz
+          sha256: 1894289954e3d2ed1a5e4058126e3bd30f96d2c93b92665e0f8d2b81bee6ba46
+      # e24652f is "Port to PG19" upstream: the 18 pin is also the 19 pin.
+      19:
         version: "1.0+gite24652f"
         source:
           url: https://github.com/knizhnik/online_advisor/archive/e24652f824ffac872141634394ea76320fbae4f0.tar.gz
@@ -189,7 +204,7 @@ extensions:
     copyright:
       - "Copyright (c) 2016 Michel Pelletier"
     type: pgxs
-    pg_majors: [14, 15, 16, 17, 18]
+    pg_majors: [14, 15, 16, 17, 18, 19]
     # Pure SQL; its control requires pgcrypto, a contrib in neon-postgresql-NN.
     control: pgjwt
     trusted: true
@@ -205,13 +220,21 @@ extensions:
       - "Portions Copyright (c) 2015-2024, PostgreSQL GLobal Development Group"
       - "Portions Copyright (c) 1994, The Regents of the University of California"
     type: pgxs
-    pg_majors: [14, 15, 16, 17, 18]
+    pg_majors: [14, 15, 16, 17, 18, 19]
     per_major:
       18:
         version: "1.4.3"
         source:
           url: https://github.com/HypoPG/hypopg/archive/refs/tags/1.4.3.tar.gz
           sha256: 498a961d88cf37057fd9e98027d06fe805c8959d51895c3d9b94c9eb4e14f706
+        copyright:
+          - "Portions Copyright (c) 2015-2026, PostgreSQL GLobal Development Group"
+          - "Portions Copyright (c) 1994, The Regents of the University of California"
+      19:
+        version: "1.4.5"
+        source:
+          url: https://github.com/HypoPG/hypopg/archive/refs/tags/1.4.5.tar.gz
+          sha256: 9d1981af0c55ac75ab4e2648e0050ee626c1af4c68b24259e3c744ff5211ce49
         copyright:
           - "Portions Copyright (c) 2015-2026, PostgreSQL GLobal Development Group"
           - "Portions Copyright (c) 1994, The Regents of the University of California"
@@ -227,6 +250,8 @@ extensions:
     copyright:
       - "Copyright (c) 2013 Magnus Persson"
     type: pgxs
+    # Not on 19: no Postgres 19 support upstream as of 2026-12 (no code change since 2022, no PGDG 19
+    # package); a known gap in the README.
     pg_majors: [14, 15, 16, 17, 18]
     control: pg_hashids
     trusted: true
@@ -244,13 +269,25 @@ extensions:
       - "Portions Copyright (c) 1996-2017, PostgreSQL Global Development Group"
       - "Portions Copyright (c) 1994, The Regents of the University of California"
     type: pgxs
-    pg_majors: [14, 15, 16, 17, 18]
+    pg_majors: [14, 15, 16, 17, 18, 19]
     per_major:
       18:
         version: "1.3.15"
         source:
           url: https://github.com/postgrespro/rum/archive/refs/tags/1.3.15.tar.gz
           sha256: e79b3a67df9821bc0d86fd463dac7249f1729d9dd04f77db767e2815098247b8
+        copyright:
+          - "Portions Copyright (c) 2015-2025, Postgres Professional"
+          - "Portions Copyright (c) 1996-2017, PostgreSQL Global Development Group"
+          - "Portions Copyright (c) 1994, The Regents of the University of California"
+      # No release has 19 support (newest is 1.3.15): master after b8a31e85d ("Reduce type
+      # Pointer usage following PostgreSQL 19"), at its head on 2026-12-09. Neon's rum.patch
+      # applies to it unchanged.
+      19:
+        version: "1.4+gitc341a57"
+        source:
+          url: https://github.com/postgrespro/rum/archive/c341a57a188fc2d6a6c44c55fc03fd0f3e43373b.tar.gz
+          sha256: 4d7106be79c76701641cd9d4d33dac0699f699c346620a4439b93b53ca110535
         copyright:
           - "Portions Copyright (c) 2015-2025, Postgres Professional"
           - "Portions Copyright (c) 1996-2017, PostgreSQL Global Development Group"
@@ -271,7 +308,15 @@ extensions:
     copyright:
       - "Copyright (c) 2008-2023 David E. Wheeler. Some rights reserved."
     type: pgxs
-    pg_majors: [14, 15, 16, 17, 18]
+    pg_majors: [14, 15, 16, 17, 18, 19]
+    per_major:
+      19:
+        version: "1.3.4"
+        source:
+          url: https://github.com/theory/pgtap/archive/refs/tags/v1.3.4.tar.gz
+          sha256: d2c951afb296a001d21785611a8e966e3f8fa3f5bfbd929396a5130c0152f314
+        copyright:
+          - "Copyright (c) 2008-2025 David E. Wheeler. Some rights reserved."
     control: pgtap
     trusted: true
     # Pure SQL (and plpgsql): no shared object.
@@ -290,7 +335,13 @@ extensions:
       - "Copyright (c) 2003, Steve Atkins"
       - "Copyright (c) 2000-2003, PostgreSQL Global Development Group"
     type: pgxs
-    pg_majors: [14, 15, 16, 17, 18]
+    pg_majors: [14, 15, 16, 17, 18, 19]
+    per_major:
+      19:
+        version: "2.4.3"
+        source:
+          url: https://github.com/RhodiumToad/ip4r/archive/refs/tags/2.4.3.tar.gz
+          sha256: b49157a38b520c919a327637bfa6478b9985d9ec7c78b47c68595ba0271371a1
     control: ip4r
     trusted: true
 
@@ -303,7 +354,13 @@ extensions:
     copyright:
       - "Copyright (c) 2008-2017, The PostgreSQL Global Development Group"
     type: pgxs
-    pg_majors: [14, 15, 16, 17, 18]
+    pg_majors: [14, 15, 16, 17, 18, 19]
+    per_major:
+      19:
+        version: "1.2.11"
+        source:
+          url: https://github.com/dimitri/prefix/archive/refs/tags/v1.2.11.tar.gz
+          sha256: 3ed7588cfb2f1c7a29b6a682a4bc4fc3d7a4b4c8dbacae04f4b4aea01fc5eed9
     control: prefix
     trusted: true
 
@@ -316,7 +373,7 @@ extensions:
     copyright:
       - "Copyright 2013 Aggregate Knowledge, Inc."
     type: pgxs
-    pg_majors: [14, 15, 16, 17, 18]
+    pg_majors: [14, 15, 16, 17, 18, 19]
     # 2.19 is "Updated for PostgreSQL 18" (makes ForceGroupAgg static; 2.18
     # fails PG18's -Werror=missing-variable-declarations). 14-17 stay on 2.18.
     per_major:
@@ -325,6 +382,11 @@ extensions:
         source:
           url: https://github.com/citusdata/postgresql-hll/archive/refs/tags/v2.19.tar.gz
           sha256: d63d56522145f2d737e0d056c9cfdfe3e8b61008c12ca4c45bde7d9b942f9c46
+      19:
+        version: "2.21"
+        source:
+          url: https://github.com/citusdata/postgresql-hll/archive/refs/tags/v2.21.tar.gz
+          sha256: 808de7603e6f954690b7f1a4514f264ce0557f8c4bb9a0e8c0ba0249df4098ce
     control: hll
     trusted: true
     # OBJS include src/*.cpp
@@ -339,13 +401,18 @@ extensions:
     copyright:
       - "Copyright (c) Pavel Stehule"
     type: pgxs
-    pg_majors: [14, 15, 16, 17, 18]
+    pg_majors: [14, 15, 16, 17, 18, 19]
     per_major:
       18:
         version: "2.8.11"
         source:
           url: https://github.com/okbob/plpgsql_check/archive/refs/tags/v2.8.11.tar.gz
           sha256: de01ebd2e87a064418c453a74dafb43c2d41acbecdfd80c78cb5b6a95b834d27
+      19:
+        version: "2.11.1"
+        source:
+          url: https://github.com/okbob/plpgsql_check/archive/refs/tags/v2.11.1.tar.gz
+          sha256: 351ea79e6f77f69099697a13a8db9f9bc26fefbcb5669f5d929d0f300ccf5d48
     control: plpgsql_check
     trusted: true
     make_args: USE_PGXS=1
@@ -391,7 +458,13 @@ extensions:
     copyright:
       - "fboulnois (upstream maintainer; the sources carry no copyright line)"
     type: pgxs
-    pg_majors: [14, 15, 16, 17, 18]
+    pg_majors: [14, 15, 16, 17, 18, 19]
+    per_major:
+      19:
+        version: "1.8.0"
+        source:
+          url: https://github.com/fboulnois/pg_uuidv7/archive/refs/tags/v1.8.0.tar.gz
+          sha256: 27e16672a9c57f764182f3a034f42827c7187a72df0f86744b9992b026804ea5
     control: pg_uuidv7
     trusted: true
 
@@ -404,7 +477,13 @@ extensions:
     copyright:
       - "Chen Huajun (upstream maintainer; the sources carry no copyright line)"
     type: pgxs
-    pg_majors: [14, 15, 16, 17, 18]
+    pg_majors: [14, 15, 16, 17, 18, 19]
+    per_major:
+      19:
+        version: "1.3.0"
+        source:
+          url: https://github.com/ChenHuajun/pg_roaringbitmap/archive/refs/tags/v1.3.0.tar.gz
+          sha256: deacb72b1db57823b167ea828e8cea0beb5cec0aeb1205523d7aac47f7f9cf83
     control: roaringbitmap
     trusted: true
 
@@ -418,7 +497,7 @@ extensions:
     copyright:
       - "Copyright (c) 2010-2024 The pg-semver Maintainers: David E. Wheeler, Sam Vilain, Tom Davis, and Xavier Caron."
     type: pgxs
-    pg_majors: [14, 15, 16, 17, 18]
+    pg_majors: [14, 15, 16, 17, 18, 19]
     per_major:
       14:
         copyright:
@@ -441,6 +520,13 @@ extensions:
         source:
           url: https://github.com/theory/pg-semver/archive/refs/tags/v0.32.1.tar.gz
           sha256: fbdaf7512026d62eec03fad8687c15ed509b6ba395bff140acd63d2e4fbe25d7
+      19:
+        version: "0.43.0"
+        source:
+          url: https://github.com/theory/pg-semver/archive/refs/tags/v0.43.0.tar.gz
+          sha256: 0a834aa65fc3e2d9270c85940260e2ce3a30da1e67c6bcc4060862f51f490f72
+        copyright:
+          - "Copyright (c) 2010-2026 The pg-semver Maintainers: David E. Wheeler, Sam Vilain, Tom Davis, and Xavier Caron."
     control: semver
     trusted: true
 
@@ -454,7 +540,13 @@ extensions:
       - "Copyright (C) 2016-2023 Christoph Berg"
       - "Copyright (C) 1996-2022 Free Software Foundation, Inc. (definitions.units)"
     type: pgxs
-    pg_majors: [14, 15, 16, 17, 18]
+    pg_majors: [14, 15, 16, 17, 18, 19]
+    per_major:
+      19:
+        version: "7.11"
+        source:
+          url: https://github.com/df7cb/postgresql-unit/archive/refs/tags/7.11.tar.gz
+          sha256: 12230b29f304d7166d2029daee5edc32043c689b5b9c9ed7534e2e65b4bee54b
     # neon-postgresql-NN-unit, as Debian's postgresql-NN-unit
     package: unit
     control: unit
@@ -472,9 +564,14 @@ extensions:
     copyright:
       - "Copyright (c) 2013-2024, Euler Taveira de Oliveira"
     type: pgxs
-    pg_majors: [14, 15, 16, 17, 18]
+    pg_majors: [14, 15, 16, 17, 18, 19]
     per_major:
       18:
+        version: "2.7"
+        source:
+          url: https://github.com/eulerto/wal2json/archive/refs/tags/wal2json_2_7.tar.gz
+          sha256: e6c12d02dc32e4d610dce33ee52ea85a54e12a563e79c4844508b6c061ff07a1
+      19:
         version: "2.7"
         source:
           url: https://github.com/eulerto/wal2json/archive/refs/tags/wal2json_2_7.tar.gz
@@ -494,13 +591,21 @@ extensions:
       - "Portions Copyright (c) 1996-2022, PostgreSQL Global Development Group"
       - "Portions Copyright (c) 2022, IVM Development Group"
     type: pgxs
-    pg_majors: [14, 15, 16, 17, 18]
+    pg_majors: [14, 15, 16, 17, 18, 19]
     per_major:
       18:
         version: "1.12"
         source:
           url: https://github.com/sraoss/pg_ivm/archive/refs/tags/v1.12.tar.gz
           sha256: 29ecb5754e2507bac95210ac7e9a29869471f1b8c9872acfd3786f4666c0fbf3
+      19:
+        version: "1.17"
+        source:
+          url: https://github.com/sraoss/pg_ivm/archive/refs/tags/v1.17.tar.gz
+          sha256: 4a9616814b2bb6eaacebba5ce1d6c8cc83d7d6a41e13d54a47f386cba91e7245
+        copyright:
+          - "Portions Copyright (c) 1996-2022, PostgreSQL Global Development Group"
+          - "Portions Copyright (c) 2026, IVM Development Group"
     control: pg_ivm
     trusted: true
 
@@ -557,7 +662,13 @@ extensions:
       - "Portions Copyright (c) 2011, Itagaki Takahiro"
       - "Portions Copyright (c) 2012-2020, The Reorg Development Team"
     type: pgxs
-    pg_majors: [14, 15, 16, 17, 18]
+    pg_majors: [14, 15, 16, 17, 18, 19]
+    per_major:
+      19:
+        version: "1.5.3"
+        source:
+          url: https://github.com/reorg/pg_repack/archive/refs/tags/ver_1.5.3.tar.gz
+          sha256: 9439892c0b7c7575677f61133e5692f3e8cfd5c6688c5db4fb202320c668c745
     # Also installs the pg_repack client into /opt/neon/vNN/bin. Upstream's
     # pg_repack.patch is test-only: not applied.
     control: pg_repack
@@ -639,7 +750,18 @@ extensions:
       - "Portions Copyright (c) 1996-2021, The PostgreSQL Global Development Group"
       - "Portions Copyright (c) 1994, The Regents of the University of California"
     type: pgxs
-    pg_majors: [14, 15, 16, 17, 18]
+    pg_majors: [14, 15, 16, 17, 18, 19]
+    per_major:
+      19:
+        version: "1.8.7"
+        source:
+          url: https://github.com/fmbiete/pgauditlogtofile/archive/refs/tags/v1.8.7.tar.gz
+          sha256: 24beae1bb174c43c786fbe8e33d5d993841ba689d135afd3529448b064f9ca27
+        copyright:
+          - "Portions Copyright (c) 2021-2026, Francisco Miguel Biete Banon"
+          - "Copyright (c) 2014, 2ndQuadrant Ltd."
+          - "Portions Copyright (c) 1996-2021, The PostgreSQL Global Development Group"
+          - "Portions Copyright (c) 1994, The Regents of the University of California"
     control: pgauditlogtofile
     trusted: false
     make_args: USE_PGXS=1
@@ -788,7 +910,22 @@ extensions:
       - "Copyright 2018-2023 Bytes & Brains"
       - "Copyright 2016-2018, 2020-2022 Uber Technologies, Inc."
     type: cmake
-    pg_majors: [14, 15, 16, 17, 18]
+    pg_majors: [14, 15, 16, 17, 18, 19]
+    per_major:
+      19:
+        version: "4.2.3"
+        source:
+          url: https://github.com/postgis/h3-pg/archive/refs/tags/v4.2.3.tar.gz
+          sha256: 3c420e8ee3324bfeac600cadf3c7a7bc26c3b95e123d48e40459d34dcd714654
+        # 4.2.3 pins h3 core 4.2.0 (H3_CORE_VERSION and H3_CORE_SHA256 in its CMakeLists.txt).
+        extra_sources:
+          - url: https://github.com/uber/h3/archive/refs/tags/v4.2.0.tar.gz
+            sha256: 438db46fc2b388785d2a0d8e26aa5509739240a7b50b2510c416778d871a4e11
+            dest: third_party/h3
+            extract: true
+        copyright:
+          - "Copyright 2018-2025 Zacharias Knudsen"
+          - "Copyright 2016-2024 Uber Technologies, Inc."
     cmake_args: -DFETCHCONTENT_FULLY_DISCONNECTED=ON -DFETCHCONTENT_SOURCE_DIR_H3=$(CURDIR)/third_party/h3
     install_component: h3-pg
     control:
@@ -810,7 +947,7 @@ extensions:
     copyright:
       - "Copyright (c) 2015 pgRouting developers"
     type: cmake
-    pg_majors: [14, 15, 16, 17, 18]
+    pg_majors: [14, 15, 16, 17, 18, 19]
     per_major:
       # 3.4.2 fails with gcc 14 (-Wint-conversion is an error); the patch drops the two
       # DatumGetCString() wrappers around SPI_getvalue().
@@ -845,6 +982,14 @@ extensions:
         source:
           url: https://github.com/pgRouting/pgrouting/archive/v3.6.2.tar.gz
           sha256: f4a1ed79d6f714e52548eca3bb8e5593c6745f1bde92eb5fb858efd8984dffa2
+      19:
+        version: "4.0.3"
+        source:
+          url: https://github.com/pgRouting/pgrouting/archive/v4.0.3.tar.gz
+          sha256: 1cbf127cc3d73a7244ccc6ce1c47afb464e14628495ae3da1f9326f957351317
+        copyright:
+          - "Copyright (c) 2015-2026 pgRouting developers"
+          - "Copyright (c) 2015 Celia Virginia Vergara Castillo"
     control: pgrouting
     trusted: true
     # pgrouting.control requires postgis (runtime only; Boost graph is header-only).
@@ -923,6 +1068,8 @@ extensions:
         copyright: ["Copyright Catch2 Authors"]
         license: BSL-1.0
     type: cmake
+    # Not on 19: no Postgres 19 support upstream as of 2026-12 (no PGDG 19 package; rdkit issue
+    # 9930, open: the cartridge does not build against 19); a known gap in the README.
     pg_majors: [14, 15, 16, 17, 18]
     # Upstream compute's cmake line, minus what the cmake template already passes
     # (-GNinja, CMAKE_BUILD_TYPE=Release, PostgreSQL_CONFIG). RDKit's find_package(PostgreSQL)

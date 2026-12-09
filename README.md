@@ -444,6 +444,15 @@ tests/neon-checks.sh --neon-src=$HOME/neon --builddir=$PWD/build --majors="14 15
 
 ## Known limitations
 
+Known gaps on Postgres 19 (the extension is not built for 19; 14-18 are unaffected):
+
+| Extension | Reason |
+|---|---|
+| `rdkit` | no Postgres 19 support upstream as of 2026-12 |
+| `pg_hashids` | no Postgres 19 support upstream as of 2026-12 |
+| `address_standardizer` (and `address_standardizer_data_us`) | moved to their own upstream repositories in postgis 3.7.0; the postgis 19 package ships four controls |
+| `postgis_tiger_geocoder` | moved to its own upstream repository in postgis 3.7.0; the postgis 19 package ships four controls |
+
 - Batches (a) to (c) exist: the 23 pgxs extensions, h3-pg, pgrouting, rdkit and postgis. Batches
   (d) (pgrx/Rust extensions) and (e) (timescaledb, plv8, pg_duckdb, pgbouncer and other heavy or
   non-extension components) are not packaged yet; level 3 still strips their preloads.

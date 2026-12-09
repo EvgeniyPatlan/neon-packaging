@@ -111,18 +111,18 @@ setup() {
   [ "$status" -eq 1 ]
 }
 
-@test "ext_plan all lists online_advisor with majors 17 and 18 only" {
+@test "ext_plan all lists online_advisor with majors 17, 18 and 19 only" {
   run ext_plan "$M" all
   [ "$status" -eq 0 ]
   local row
   row="$(grep -P '^online_advisor\t' <<<"$output")"
-  [ "$(cut -f3 <<<"$row")" = "17 18" ]
+  [ "$(cut -f3 <<<"$row")" = "17 18 19" ]
 }
 
 @test "ext_plan columns, defaults and dash for empty" {
   run ext_plan "$M" pg_hint_plan
   [ "$status" -eq 0 ]
-  [ "$output" = $'pg_hint_plan\tpg-hint-plan\t14 15 16 17 18\t-\t0\tpg_hint_plan\t-\t-\t-' ]
+  [ "$output" = $'pg_hint_plan\tpg-hint-plan\t14 15 16 17 18 19\t-\t0\tpg_hint_plan\t-\t-\t-' ]
   run ext_plan "$M" pgvector
   [ "$output" = $'pgvector\tpgvector\t14 15 16 17 18 19\t-\t1\tvector\t-\t-\t-' ]
 }
@@ -270,8 +270,8 @@ setup() {
   # pgauditlogtofile comes after the pgaudit it depends on
   [ "$(grep -nP '^pgaudit\t' <<<"$output" | cut -d: -f1)" -lt "$(grep -nP '^pgauditlogtofile\t' <<<"$output" | cut -d: -f1)" ]
   run ext_entry_hashes "$M" all
-  # 26 x 5 majors + online_advisor on 17 and 18 only + the five must-haves on 19
-  [ "${#lines[@]}" -eq 137 ]
+  # 26 x 5 majors + online_advisor on 17 and 18 + 25 entries on 19 (all but rdkit and pg_hashids)
+  [ "${#lines[@]}" -eq 157 ]
 }
 
 @test "the real manifest: postgis is one autotools package with seven controls (four on 19), 3.3.3 on 14-16, 3.5.0 on 17, 3.6.4 on 18, 3.7.0 on 19" {
@@ -306,8 +306,8 @@ setup() {
   local nn
   run ext_plan "$M" all
   [ "$status" -eq 0 ]
-  [ "$(awk -F'\t' '$1 == "h3-pg" { print $2 "|" $3 "|" $4 "|" $5 "|" $6 }' <<<"$output")" = "h3-pg|14 15 16 17 18|postgis|0|h3,h3_postgis" ]
-  [ "$(awk -F'\t' '$1 == "pgrouting" { print $2 "|" $3 "|" $4 "|" $5 "|" $6 }' <<<"$output")" = "pgrouting|14 15 16 17 18|postgis|0|pgrouting" ]
+  [ "$(awk -F'\t' '$1 == "h3-pg" { print $2 "|" $3 "|" $4 "|" $5 "|" $6 }' <<<"$output")" = "h3-pg|14 15 16 17 18 19|postgis|0|h3,h3_postgis" ]
+  [ "$(awk -F'\t' '$1 == "pgrouting" { print $2 "|" $3 "|" $4 "|" $5 "|" $6 }' <<<"$output")" = "pgrouting|14 15 16 17 18 19|postgis|0|pgrouting" ]
   # both come after the postgis they depend on
   [ "$(grep -nP '^postgis\t' <<<"$output" | cut -d: -f1)" -lt "$(grep -nP '^h3-pg\t' <<<"$output" | cut -d: -f1)" ]
   [ "$(grep -nP '^postgis\t' <<<"$output" | cut -d: -f1)" -lt "$(grep -nP '^pgrouting\t' <<<"$output" | cut -d: -f1)" ]
@@ -489,8 +489,13 @@ setup() {
   [ "$(awk -F'\t' '$3 !~ /(^| )18( |$)/ { print $1 }' <<<"$output" | paste -sd,)" = "" ]
   [ "$(awk -F'\t' '$3 ~ /(^| )18( |$)/' <<<"$output" | wc -l)" -eq 27 ]
   [ "$(awk -F'\t' '$5 == 1 { print $3 }' <<<"$output" | sort -u)" = "14 15 16 17 18 19" ]
-  # the other extensions get 19 in Task 11b: only the must-haves list it for now
-  [ "$(awk -F'\t' '$3 ~ /(^| )19( |$)/ { print $1 }' <<<"$output" | LC_ALL=C sort | paste -sd,)" = "pg_cron,pg_partman,pgaudit,pgvector,postgis" ]
+  # 19: every entry but the two known gaps (no Postgres 19 support upstream as of 2026-12)
+  [ "$(awk -F'\t' '$3 !~ /(^| )19( |$)/ { print $1 }' <<<"$output" | LC_ALL=C sort | paste -sd,)" = "pg_hashids,rdkit" ]
+  [ "$(awk -F'\t' '$3 ~ /(^| )19( |$)/' <<<"$output" | wc -l)" -eq 25 ]
+  run ext_entry_json "$M" rdkit 19
+  [ "$status" -eq 1 ]
+  run ext_entry_json "$M" pg_hashids 19
+  [ "$status" -eq 1 ]
 }
 
 @test "the real manifest: the five must-haves on 19 (pgvector 0.8.7, pg_cron 1.6.8, pg_partman 5.5.1, pgaudit 19.0, postgis 3.7.0)" {
@@ -679,4 +684,100 @@ setup() {
     b="$(jq -cS '[.version, .source, .license, .copyright, .patches, .extra_sources, .type]' <<<"$output")"
     [ "$a" = "$b" ]
   done
+}
+
+@test "the real manifest: the 20 other extensions on 19 (version, source url, sha256)" {
+  local row name ver url sha
+  # every row cites a PGDG 19 package, upstream's own 19 commit, or (pgjwt) pure SQL; see task-11b-report.md
+  for row in \
+    "pg_hint_plan|1.9.0|https://github.com/ossc-db/pg_hint_plan/archive/refs/tags/REL19_1_9_0.tar.gz|dec53df4a4a1119adcacdbb324859639c7105ee93dca7b499b3b1c6669386383" \
+    "online_advisor|1.0+gite24652f|https://github.com/knizhnik/online_advisor/archive/e24652f824ffac872141634394ea76320fbae4f0.tar.gz|1894289954e3d2ed1a5e4058126e3bd30f96d2c93b92665e0f8d2b81bee6ba46" \
+    "pgjwt|0.2.0+gitf3d82fd|https://github.com/michelp/pgjwt/archive/f3d82fd30151e754e19ce5d6a06c71c20689ce3d.tar.gz|dae8ed99eebb7593b43013f6532d772b12dfecd55548d2673f2dfd0163f6d2b9" \
+    "hypopg|1.4.5|https://github.com/HypoPG/hypopg/archive/refs/tags/1.4.5.tar.gz|9d1981af0c55ac75ab4e2648e0050ee626c1af4c68b24259e3c744ff5211ce49" \
+    "rum|1.4+gitc341a57|https://github.com/postgrespro/rum/archive/c341a57a188fc2d6a6c44c55fc03fd0f3e43373b.tar.gz|4d7106be79c76701641cd9d4d33dac0699f699c346620a4439b93b53ca110535" \
+    "pgtap|1.3.4|https://github.com/theory/pgtap/archive/refs/tags/v1.3.4.tar.gz|d2c951afb296a001d21785611a8e966e3f8fa3f5bfbd929396a5130c0152f314" \
+    "ip4r|2.4.3|https://github.com/RhodiumToad/ip4r/archive/refs/tags/2.4.3.tar.gz|b49157a38b520c919a327637bfa6478b9985d9ec7c78b47c68595ba0271371a1" \
+    "prefix|1.2.11|https://github.com/dimitri/prefix/archive/refs/tags/v1.2.11.tar.gz|3ed7588cfb2f1c7a29b6a682a4bc4fc3d7a4b4c8dbacae04f4b4aea01fc5eed9" \
+    "hll|2.21|https://github.com/citusdata/postgresql-hll/archive/refs/tags/v2.21.tar.gz|808de7603e6f954690b7f1a4514f264ce0557f8c4bb9a0e8c0ba0249df4098ce" \
+    "plpgsql_check|2.11.1|https://github.com/okbob/plpgsql_check/archive/refs/tags/v2.11.1.tar.gz|351ea79e6f77f69099697a13a8db9f9bc26fefbcb5669f5d929d0f300ccf5d48" \
+    "pg_uuidv7|1.8.0|https://github.com/fboulnois/pg_uuidv7/archive/refs/tags/v1.8.0.tar.gz|27e16672a9c57f764182f3a034f42827c7187a72df0f86744b9992b026804ea5" \
+    "pg_roaringbitmap|1.3.0|https://github.com/ChenHuajun/pg_roaringbitmap/archive/refs/tags/v1.3.0.tar.gz|deacb72b1db57823b167ea828e8cea0beb5cec0aeb1205523d7aac47f7f9cf83" \
+    "pg_semver|0.43.0|https://github.com/theory/pg-semver/archive/refs/tags/v0.43.0.tar.gz|0a834aa65fc3e2d9270c85940260e2ce3a30da1e67c6bcc4060862f51f490f72" \
+    "postgresql-unit|7.11|https://github.com/df7cb/postgresql-unit/archive/refs/tags/7.11.tar.gz|12230b29f304d7166d2029daee5edc32043c689b5b9c9ed7534e2e65b4bee54b" \
+    "wal2json|2.7|https://github.com/eulerto/wal2json/archive/refs/tags/wal2json_2_7.tar.gz|e6c12d02dc32e4d610dce33ee52ea85a54e12a563e79c4844508b6c061ff07a1" \
+    "pg_ivm|1.17|https://github.com/sraoss/pg_ivm/archive/refs/tags/v1.17.tar.gz|4a9616814b2bb6eaacebba5ce1d6c8cc83d7d6a41e13d54a47f386cba91e7245" \
+    "pg_repack|1.5.3|https://github.com/reorg/pg_repack/archive/refs/tags/ver_1.5.3.tar.gz|9439892c0b7c7575677f61133e5692f3e8cfd5c6688c5db4fb202320c668c745" \
+    "pgauditlogtofile|1.8.7|https://github.com/fmbiete/pgauditlogtofile/archive/refs/tags/v1.8.7.tar.gz|24beae1bb174c43c786fbe8e33d5d993841ba689d135afd3529448b064f9ca27" \
+    "h3-pg|4.2.3|https://github.com/postgis/h3-pg/archive/refs/tags/v4.2.3.tar.gz|3c420e8ee3324bfeac600cadf3c7a7bc26c3b95e123d48e40459d34dcd714654" \
+    "pgrouting|4.0.3|https://github.com/pgRouting/pgrouting/archive/v4.0.3.tar.gz|1cbf127cc3d73a7244ccc6ce1c47afb464e14628495ae3da1f9326f957351317"; do
+    IFS='|' read -r name ver url sha <<<"$row"
+    run ext_entry_json "$M" "$name" 19
+    [ "$status" -eq 0 ]
+    [ "$(jq -r '.version + " " + .source.url + " " + .source.sha256' <<<"$output")" = "$ver $url $sha" ]
+    [ "$(jq 'has("per_major")' <<<"$output")" = "false" ]
+  done
+}
+
+@test "the real manifest: on 19, online_advisor, pgjwt and wal2json resolve exactly as on 18" {
+  local n a b
+  for n in online_advisor pgjwt wal2json; do
+    run ext_entry_json "$M" "$n" 18
+    a="$(jq -cS 'del(.pg_majors)' <<<"$output")"
+    run ext_entry_json "$M" "$n" 19
+    b="$(jq -cS 'del(.pg_majors)' <<<"$output")"
+    [ "$a" = "$b" ]
+  done
+}
+
+@test "the real manifest: 19 copyright lines follow the 19 sources (and no 14-18 entry changes: see the v0.4.0 guard)" {
+  local row name first
+  for row in \
+    "pg_hint_plan|Copyright (c) 2012-2026, NIPPON TELEGRAPH AND TELEPHONE CORPORATION" \
+    "pgtap|Copyright (c) 2008-2025 David E. Wheeler. Some rights reserved." \
+    "pg_semver|Copyright (c) 2010-2026 The pg-semver Maintainers: David E. Wheeler, Sam Vilain, Tom Davis, and Xavier Caron." \
+    "pg_ivm|Portions Copyright (c) 1996-2022, PostgreSQL Global Development Group" \
+    "pgauditlogtofile|Portions Copyright (c) 2021-2026, Francisco Miguel Biete Banon" \
+    "hypopg|Portions Copyright (c) 2015-2026, PostgreSQL GLobal Development Group" \
+    "rum|Portions Copyright (c) 2015-2025, Postgres Professional"; do
+    IFS='|' read -r name first <<<"$row"
+    run ext_entry_json "$M" "$name" 19
+    [ "$(jq -r '.copyright[0]' <<<"$output")" = "$first" ]
+  done
+  run ext_entry_json "$M" pg_ivm 19
+  [ "$(jq -r '.copyright[1]' <<<"$output")" = "Portions Copyright (c) 2026, IVM Development Group" ]
+}
+
+@test "the real manifest: rum on 19 is a master commit after b8a31e85d with neon's rum.patch" {
+  run ext_entry_json "$M" rum 19
+  [ "$(jq -r '.patches | join(",")' <<<"$output")" = "compute/patches/rum.patch" ]
+  [ "$(jq -r .make_args <<<"$output")" = "USE_PGXS=1" ]
+  run ext_entry_json "$M" rum 18
+  [ "$(jq -r .version <<<"$output")" = "1.3.15" ]
+}
+
+@test "the real manifest: pg_hint_plan on 19 takes no patch (neon has none past v17, and v16/v17 are test-only)" {
+  run ext_entry_json "$M" pg_hint_plan 19
+  [ "$(jq -r '.patches // [] | length' <<<"$output")" = 0 ]
+}
+
+@test "the real manifest: h3-pg 4.2.3 on 19 unpacks the h3 4.2.0 core it pins; pgrouting 4.0.3 keeps the postgis dependency" {
+  run ext_entry_json "$M" h3-pg 19
+  [ "$(jq -r '.extra_sources | length' <<<"$output")" = 1 ]
+  [ "$(jq -r '.extra_sources[0] | .url + " " + .sha256 + " " + .dest + " " + (.extract | tostring)' <<<"$output")" = \
+    "https://github.com/uber/h3/archive/refs/tags/v4.2.0.tar.gz 438db46fc2b388785d2a0d8e26aa5509739240a7b50b2510c416778d871a4e11 third_party/h3 true" ]
+  [ "$(jq -r '.depends | join(",")' <<<"$output")" = "postgis" ]
+  run ext_entry_json "$M" h3-pg 18
+  [ "$(jq -r '.extra_sources[0].url' <<<"$output")" = "https://github.com/uber/h3/archive/refs/tags/v4.1.0.tar.gz" ]
+  run ext_entry_json "$M" pgrouting 19
+  [ "$(jq -r '.depends | join(",")' <<<"$output")" = "postgis" ]
+  [ "$(jq -r '.build_depends | join(",")' <<<"$output")" = "libboost-dev,libboost-graph-dev" ]
+}
+
+@test "README lists the 19 known gaps with their reasons" {
+  local g
+  for g in rdkit pg_hashids address_standardizer postgis_tiger_geocoder; do
+    grep -qE "^\| \`$g\`" "$ROOT/README.md"
+  done
+  grep -q 'no Postgres 19 support upstream as of 2026-12' "$ROOT/README.md"
+  grep -q 'moved to their own upstream repositories in postgis 3.7.0' "$ROOT/README.md"
 }
