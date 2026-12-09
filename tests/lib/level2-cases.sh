@@ -6,7 +6,7 @@
 # Steps run per major, in order; each is reported as case "vNN:<step>".
 LEVEL2_STEPS=(tenant-create endpoint-create endpoint-start write branch
   branch-endpoint-create branch-endpoint-start branch-read restart-read
-  endpoint-stop)
+  vm-check endpoint-stop)
 
 # expected_cases MAJORS -> every case name a full run reports, one per line
 expected_cases() {

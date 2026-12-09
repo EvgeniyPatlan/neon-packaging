@@ -36,7 +36,7 @@ teardown_file() { rm -rf "$OUT"; }
   local c
   for c in install stack:init stack:start v17:tenant-create v17:endpoint-create \
     v17:endpoint-start v17:write v17:branch v17:branch-endpoint-create \
-    v17:branch-endpoint-start v17:branch-read v17:restart-read v17:endpoint-stop stack:stop; do
+    v17:branch-endpoint-start v17:branch-read v17:restart-read v17:vm-check v17:endpoint-stop stack:stop; do
     grep -q "name=\"$c\"" "$OUT/level2.xml"
   done
 }

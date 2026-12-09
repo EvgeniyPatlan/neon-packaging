@@ -4,7 +4,7 @@
 # per major from /repo, then drives a neon_local stack as user "tester":
 # init, start, per major a tenant + endpoint + 1000 rows + branch + branch
 # endpoint that must see the rows + a restart of the endpoint that must
-# read them back, then stop. Results go to stdout in the
+# read them back + a visibility-map check across another restart, then stop. Results go to stdout in the
 # @@CASE@@ protocol (tests/lib/case-emit.sh).
 # Mounts: /repo (apt repo, ro), /tests (ro), /logs (rw: .neon/**/*.log is
 # copied here when anything failed, then chowned to HOST_UID:HOST_GID).
@@ -100,6 +100,32 @@ restart_read() {
     count_is "$1" "$2" 1000
 }
 
+# vm_check NN PORT -> builds vm_t (10000 rows, every 10th deleted, scanned
+# twice, VACUUM FREEZE), records pg_visibility_map_summary, restarts ep-NN
+# (a fresh compute reads the pages back from the pageserver) and checks that
+# the summary is unchanged with all_visible > 0 and that pg_check_visible and
+# pg_check_frozen find nothing
+vm_check() {
+  local nn="$1" port="$2" before after av bad what
+  sql "$nn" "$port" "CREATE EXTENSION IF NOT EXISTS pg_visibility" >/dev/null &&
+    sql "$nn" "$port" "CREATE TABLE vm_t(x int); INSERT INTO vm_t SELECT g FROM generate_series(1, 10000) g; DELETE FROM vm_t WHERE x % 10 = 0" >/dev/null &&
+    sql "$nn" "$port" "SELECT count(*) FROM vm_t" >/dev/null &&
+    sql "$nn" "$port" "SELECT count(*) FROM vm_t" >/dev/null &&
+    sql "$nn" "$port" "VACUUM (FREEZE) vm_t" >/dev/null || return 1
+  before="$(sql "$nn" "$port" "SELECT all_visible, all_frozen FROM pg_visibility_map_summary('vm_t')")" || return 1
+  av="${before%%|*}"
+  [[ "$av" =~ ^[0-9]+$ && "$av" -gt 0 ]] || { echo "all_visible = '$av' before the restart, want > 0"; return 1; }
+  sql "$nn" "$port" "CHECKPOINT" >/dev/null &&
+    nl endpoint stop "ep-$nn" &&
+    nl endpoint start "ep-$nn" || return 1
+  after="$(sql "$nn" "$port" "SELECT all_visible, all_frozen FROM pg_visibility_map_summary('vm_t')")" || return 1
+  [[ "$after" == "$before" ]] || { echo "pg_visibility_map_summary changed across the restart: '$before' -> '$after'"; return 1; }
+  for what in visible frozen; do
+    bad="$(sql "$nn" "$port" "SELECT count(*) FROM pg_check_$what('vm_t')")" || return 1
+    [[ "$bad" == 0 ]] || { echo "pg_check_$what returned $bad rows, want 0"; return 1; }
+  done
+}
+
 stop_endpoints() { nl endpoint stop "ep-$1" && nl endpoint stop "ep-br-$1"; }
 
 # leftover_procs -> comm names of stack processes still alive
@@ -152,6 +178,7 @@ run_major() {
   step "v$nn:branch-endpoint-start" nl endpoint start "ep-br-$nn"
   step "v$nn:branch-read" count_is "$nn" "${ports[3]}" 1000
   step "v$nn:restart-read" restart_read "$nn" "${ports[0]}"
+  step "v$nn:vm-check" vm_check "$nn" "${ports[0]}"
   if [[ -n "$CHAIN_FAILED" && -z "$2" ]]; then
     # best effort, so a broken major does not keep computes running
     nl endpoint stop "ep-$nn" >/dev/null 2>&1

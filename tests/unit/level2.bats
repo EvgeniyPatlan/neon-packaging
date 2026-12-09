@@ -36,8 +36,92 @@ load_container() { source "$ROOT/tests/lib/level2-container.sh"; }
   run expected_cases "14 17"
   [[ "$output" == install$'\n'stack:init$'\n'stack:start$'\n'* ]]
   [[ "$output" == *$'\n'v14:branch-read$'\n'* ]]
-  [[ "$output" == *$'\n'v17:branch-read$'\n'v17:restart-read$'\n'v17:endpoint-stop$'\n'stack:stop ]]
-  [ "$(grep -c '^v17:' <<<"$output")" -eq 10 ]
+  [[ "$output" == *$'\n'v17:branch-read$'\n'v17:restart-read$'\n'v17:vm-check$'\n'v17:endpoint-stop$'\n'stack:stop ]]
+  [ "$(grep -c '^v17:' <<<"$output")" -eq 11 ]
+  run expected_cases "14 15 16 17 18 19"
+  [ "$(grep -c '^v19:' <<<"$output")" -eq 11 ]
+  [[ "$output" == *$'\nv19:restart-read\nv19:vm-check\nv19:endpoint-stop\n'* ]]
+}
+
+@test "a failed vm-check skips endpoint-stop" {
+  load_container
+  CHAIN_FAILED="" ANY_FAILED=0
+  nl() { return 0; }
+  sql() {
+    case "$3" in
+      *pg_visibility_map_summary*) echo "no such function" >&2; return 1 ;;
+      *LSN*|*lsn*) echo 0/1 ;;
+      *) echo 1000 ;;
+    esac
+  }
+  run run_major 19 ""
+  [[ "$output" == *$'@@CASE@@\tv19:restart-read\tpass'* ]]
+  [[ "$output" == *$'@@CASE@@\tv19:vm-check\tfail\t'*"no such function"* ]]
+  [[ "$output" == *$'@@CASE@@\tv19:endpoint-stop\tskip\t'*"after v19:vm-check failed"* ]]
+}
+
+@test "a passing vm-check compares the summary across a compute restart" {
+  load_container
+  CALLS="$T/calls"
+  nl() { echo "nl $*" >>"$CALLS"; }
+  sql() {
+    echo "sql $2 $3" >>"$CALLS"
+    case "$3" in
+      *pg_visibility_map_summary*) echo "2|3" ;;
+      *) echo 0 ;;
+    esac
+  }
+  run vm_check 17 55170
+  [ "$status" -eq 0 ]
+  grep -q 'sql 55170 CREATE EXTENSION IF NOT EXISTS pg_visibility' "$CALLS"
+  grep -q 'VACUUM (FREEZE) vm_t' "$CALLS"
+  grep -q 'pg_check_visible' "$CALLS"
+  grep -q 'pg_check_frozen' "$CALLS"
+  [ "$(grep -n 'nl endpoint' "$CALLS" | cut -d: -f2)" = "$(printf '%s\n' 'nl endpoint stop ep-17' 'nl endpoint start ep-17')" ]
+}
+
+@test "vm-check fails when the summary changes after the restart" {
+  load_container
+  nl() { return 0; }
+  sql() {
+    case "$3" in
+      *pg_visibility_map_summary*)
+        if [[ -e "$T/seen" ]]; then echo "0|0"; else touch "$T/seen"; echo "2|3"; fi ;;
+      *) echo 0 ;;
+    esac
+  }
+  run vm_check 17 55170
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"summary"* ]]
+}
+
+@test "vm-check fails when pg_check_visible reports rows" {
+  load_container
+  nl() { return 0; }
+  sql() {
+    case "$3" in
+      *pg_visibility_map_summary*) echo "2|3" ;;
+      *pg_check_visible*) echo 4 ;;
+      *) echo 0 ;;
+    esac
+  }
+  run vm_check 17 55170
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"pg_check_visible"* ]]
+}
+
+@test "vm-check fails when nothing is all-visible" {
+  load_container
+  nl() { return 0; }
+  sql() {
+    case "$3" in
+      *pg_visibility_map_summary*) echo "0|0" ;;
+      *) echo 0 ;;
+    esac
+  }
+  run vm_check 17 55170
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"all_visible"* ]]
 }
 
 @test "a failed restart-read skips endpoint-stop" {
