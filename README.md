@@ -5,7 +5,7 @@ Debian 13 (trixie, amd64) packages and Docker images, then verifies them in thre
 
 What you get:
 
-- `neon-postgresql-{14,15,16,17,18}`, `-dev`, `-neon` (Neon's Postgres extensions) and `-walredo`
+- `neon-postgresql-{14,15,16,17,18,19}`, `-dev`, `-neon` (Neon's Postgres extensions) and `-walredo`
   packages, installed under `/opt/neon/vNN`.
 - `neon-storage`, `neon-compute-tools` and `neon-local-tools`, installed under `/opt/neon/bin`.
 - Third-party extension packages `neon-postgresql-NN-<ext>`, built from the manifest
@@ -43,7 +43,7 @@ containers.
   unchanged re-run takes seconds.
 
 Postgres 18 builds from `EvgeniyPatlan/postgres` (`PG_SUBMODULE_URL`, branch `REL_18_STABLE_neon`)
-and Neon's tag `neon-packaging-v0.4.0` on the `pg18-pg19` branch (`NEON_BRANCH`). The 18 extensions take their own pins through `per_major`. Postgres 18 computes
+and Neon's tag `neon-packaging-v0.4.0` on the `pg18-pg19` branch (the v0.4.0 sources; `NEON_BRANCH` now defaults to `pg19`). The 18 extensions take their own pins through `per_major`. Postgres 18 computes
 must run with `io_method=sync`: the compute refuses `worker` and `io_uring`. Postgres 19 is not
 supported. There are no known gaps for 18 in the build.
 
@@ -78,7 +78,7 @@ Verified against Neon `2997362580` (the line is where the fix is):
 ./build-all.sh --builddir=$PWD/build
 ```
 
-This builds all five Postgres majors and Neon from `NEON_REPO`/`NEON_BRANCH`
+This builds all six Postgres majors and Neon from `NEON_REPO`/`NEON_BRANCH`
 (see `common/versions.sh`), builds the images, and runs the three test levels. Re-running the same
 command is cheap: every stage whose inputs are unchanged logs `up to date, skipping`.
 
@@ -91,7 +91,7 @@ command is cheap: every stage whose inputs are unchanged logs `up to date, skipp
 | `--builddir=DIR` | Absolute work directory (default `$PWD/build`). |
 | `--repo=URL` | Neon git repository (default `NEON_REPO`). |
 | `--branch=REF` | Neon branch, tag or sha (default `NEON_BRANCH`). |
-| `--pg_majors=A,B,..` | Postgres majors, default `14,15,16,17,18`. |
+| `--pg_majors=A,B,..` | Postgres majors, default `14,15,16,17,18,19`. |
 | `--extensions=SEL` | `all` (default), `none` or `a,b,..` (names from `common/extensions.yaml`, closed over `depends:`). |
 | `--stages=a,b,..` | Stages to run, always executed in canonical order. Default: all. |
 | `--force` | Ignore stamps and re-run every selected stage. |
@@ -409,7 +409,7 @@ stamps and resume behavior as a local run.
 packages, so a baseline can be recorded and compared later. It is not a stage of `build-all.sh`.
 
 ```bash
-tests/neon-checks.sh --neon-src=$HOME/neon --builddir=$PWD/build --majors="14 15 16 17 18" \
+tests/neon-checks.sh --neon-src=$HOME/neon --builddir=$PWD/build --majors="14 15 16 17 18 19" \
   [--expect-sha=SHA]
 ```
 
@@ -440,7 +440,7 @@ tests/neon-checks.sh --neon-src=$HOME/neon --builddir=$PWD/build --majors="14 15
   `neon-checks-target-<first 12 chars of the sha>`, kept between runs of that commit; remove it
   with `docker volume rm` when done. The clone gets Neon's usual gitignored outputs (`build/`,
   `pg_install/`, `test_output/`) and an empty `target/` mount point.
-- A cold run builds Postgres 14 to 18 and the whole Neon workspace and takes hours.
+- A cold run builds Postgres 14 to 19 and the whole Neon workspace and takes hours.
 
 ## Known limitations
 

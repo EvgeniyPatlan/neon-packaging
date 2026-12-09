@@ -2,7 +2,7 @@
 # Neon's own checks against a Neon source clone: build (make + pysync),
 # cargo nextest, and the pytest pg_regress suite per PG major, all in Neon's
 # build-tools image ($NEON_BUILD_TOOLS_IMAGE). See tests/lib/neon-checks-lib.sh.
-# Usage: neon-checks.sh --neon-src=DIR --builddir=DIR [--majors="14 15 16 17 18"]
+# Usage: neon-checks.sh --neon-src=DIR --builddir=DIR [--majors="14 15 16 17 18 19"]
 #                       [--expect-sha=SHA] [--test-output-dir=DIR]
 # Results go to BUILDDIR/test-results/neon-checks.xml, the full output of each
 # case to BUILDDIR/logs/neon-checks/<case>.log. Exits 0 only if every case

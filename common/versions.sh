@@ -3,14 +3,14 @@
 # Every variable can be overridden from the environment.
 
 : "${NEON_REPO:=https://github.com/EvgeniyPatlan/neon.git}"
-: "${NEON_BRANCH:=neon-packaging-v0.4.0}"
+: "${NEON_BRANCH:=pg19}"
 : "${IMAGE_PREFIX:=neon-packaging}"
 : "${DEB_RELEASE_NEON:=1}"
 : "${DEB_RELEASE_PG:=1}"
 : "${DEB_RELEASE_EXT:=1}"
 : "${MAINTAINER:=Evgeniy Patlan <evgeniy.patlan@percona.com>}"
 
-: "${PG_MAJORS:=14 15 16 17 18}"
+: "${PG_MAJORS:=14 15 16 17 18 19}"
 : "${RUST_VERSION:=1.88.0}"
 
 # mikefarah/yq, used inside the builder and tools images only. YQ_SHA256 is

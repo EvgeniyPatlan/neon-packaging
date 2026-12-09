@@ -124,7 +124,7 @@ validate_selection() {
 }
 
 # Sets EFFECTIVE_MAJORS (space separated, sorted). The neon stage needs every
-# supported major (postgres_ffi compiles against v14..v18 headers and
+# supported major (postgres_ffi compiles against v14..v19 headers and
 # neon-storage depends on all walredo packages), so selecting neon selects
 # all of PG_MAJORS. EXT_MAJORS (the extensions stage) is never widened.
 effective_majors() {
