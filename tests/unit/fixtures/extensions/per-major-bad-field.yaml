@@ -9,4 +9,4 @@ extensions:
     type: cmake
     control: a
     per_major:
-      17: {build_depends: [libfoo-dev]}
+      17: {make_args: "-j2"}

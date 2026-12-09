@@ -33,7 +33,8 @@ setup() {
     bad-control:control bad-preload:test.preload \
     cmake-args-on-pgxs:cmake_args bad-cmake-args-charset:cmake_args bad-build-jobs-0:build_jobs \
     bad-build-jobs-65:build_jobs bad-control-list-empty:control bad-control-list-dup:control \
-    bad-control-list-item:control per-major-bad-field:per_major.17.build_depends bad-per-major-control:per_major.19.control \
+    bad-control-list-item:control per-major-bad-field:per_major.17.make_args bad-per-major-control:per_major.19.control \
+    bad-per-major-build-depends:per_major.19.build_depends \
     bad-copyright-extra-license:copyright_extra bad-copyright-extra-files:copyright_extra \
     bad-copyright-extra-extra-key:copyright_extra; do
     f="${pair%%:*}"
@@ -518,9 +519,12 @@ setup() {
   [ "$(jq -r '.patches // [] | length' <<<"$output")" = 0 ]
   [ "$(jq -r '.build_depends | index("libgmp-dev") != null' <<<"$output")" = true ]
   [ "$(jq -r '.build_depends | index("libsfcgal-dev") != null' <<<"$output")" = true ]
+  # 14-18 keep v0.4.0's list: no libgmp-dev
+  run ext_entry_json "$M" postgis 18
+  [ "$(jq -r '.build_depends | index("libgmp-dev")' <<<"$output")" = null ]
 }
 
-@test "the real manifest: 14-18 resolve exactly as the v0.4.0 tag (version, source, patches, configure_args, extra sources)" {
+@test "the real manifest: 14-18 resolve exactly as the v0.4.0 tag (the whole resolved entry and the plan columns)" {
   local old="$BATS_TEST_TMPDIR/extensions-v0.4.0.yaml" n nn a b
   git -C "$ROOT" show v0.4.0:common/extensions.yaml >"$old"
   [ -s "$old" ]
@@ -534,15 +538,29 @@ setup() {
         continue
       fi
       [ "$status" -eq 0 ]
-      a="$(jq -cS '[.version, .source.url, .source.sha256, (.patches // null), (.configure_args // null), (.cmake_args // null), (.extra_sources // null)]' <<<"$output")"
+      # pg_majors is the one field that may differ (19 is added)
+      a="$(jq -cS 'del(.pg_majors)' <<<"$output")"
       run ext_entry_json "$M" "$n" "$nn"
       [ "$status" -eq 0 ]
-      b="$(jq -cS '[.version, .source.url, .source.sha256, (.patches // null), (.configure_args // null), (.cmake_args // null), (.extra_sources // null)]' <<<"$output")"
+      b="$(jq -cS 'del(.pg_majors)' <<<"$output")"
       if [ "$a" != "$b" ]; then echo "$n $nn: v0.4.0 $a, now $b" >&2; false; fi
     done
   done < <(yq -r '.extensions | keys | .[]' "$old")
   # no entry was dropped
   [ "$(yq -r '.extensions | keys | .[]' "$old")" = "$(yq -r '.extensions | keys | .[]' "$M")" ]
+  # the plan columns v0.4.0 had (name pkg majors depends must control preload skip); majors without 19
+  a="$(ext_plan "$old" all | cut -f1-8)"
+  b="$(ext_plan "$M" all | cut -f1-8 | awk -F'\t' -v OFS='\t' '{ gsub(/ 19/, "", $3); print }')"
+  if [ "$a" != "$b" ]; then diff <(echo "$a") <(echo "$b") >&2; false; fi
+}
+
+@test "ext_validate: per_major may override build_depends (a list of Debian package names)" {
+  run ext_validate "$FX/per-major-build-depends.yaml"
+  [ "$status" -eq 0 ]
+  run ext_entry_json "$FX/per-major-build-depends.yaml" a 17
+  [ "$(jq -c .build_depends <<<"$output")" = '["libfoo-dev"]' ]
+  run ext_entry_json "$FX/per-major-build-depends.yaml" a 19
+  [ "$(jq -c .build_depends <<<"$output")" = '["libfoo-dev","libgmp-dev"]' ]
 }
 
 @test "ext_validate: per_major may override the control list; ext_plan unions it and names the restricted controls" {

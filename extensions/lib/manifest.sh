@@ -156,8 +156,10 @@ else
                | (if ($pgm | index($k)) and (($e.pg_majors // []) | map(tostring) | index($k)) then empty
                   else "per_major.\($k): not in pg_majors" end),
                  (if ($v | type) != "object" then "per_major.\($k): must be a map"
-                  else ($v | keys[] | select(. as $f | ["version","source","patches","copyright","copyright_extra","extra_sources","cmake_args","configure_args","control"] | index($f) | not)
-                        | "per_major.\($k).\(.): not allowed (version, source, patches, copyright, copyright_extra, extra_sources, cmake_args, configure_args, control only)"),
+                  else ($v | keys[] | select(. as $f | ["version","source","patches","copyright","copyright_extra","extra_sources","cmake_args","configure_args","control","build_depends"] | index($f) | not)
+                        | "per_major.\($k).\(.): not allowed (version, source, patches, copyright, copyright_extra, extra_sources, cmake_args, configure_args, control, build_depends only)"),
+                       (if ($v | has("build_depends")) and (($v.build_depends | strlist(debname)) | not)
+                        then "per_major.\($k).build_depends: must be a list of Debian package names" else empty end),
                        (if ($v | has("control")) then ($v.control | control_probs("per_major.\($k).control")[]) else empty end),
                        ($v | field_probs("per_major.\($k)."; $e.type))[],
                        ($v | args_probs("per_major.\($k).")[]),

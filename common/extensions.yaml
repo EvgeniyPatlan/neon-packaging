@@ -23,7 +23,7 @@
 #                  DEP-5 text in extensions/templates/licenses/ (rendered into debian/copyright)
 #   pg_majors      subset of PG_MAJORS (common/versions.sh)
 #   per_major      {NN: {version?, source?, patches?, copyright?, copyright_extra?, extra_sources?,
-#                  cmake_args?, configure_args?, control?}} merged over the base entry for major NN with jq's
+#                  cmake_args?, configure_args?, control?, build_depends?}} merged over the base entry for major NN with jq's
 #                  recursive merge: maps merge key by key (a per_major source with only url keeps
 #                  the base sha256), lists and strings replace the base value entirely
 #   package        default: name lowercased, _ -> -
@@ -715,6 +715,20 @@ extensions:
           - postgis_raster
           - postgis_topology
           - postgis_sfcgal
+        # the shared list plus libgmp-dev: postgis 3.7.0's configure requires libgmp.
+        build_depends:
+          - flex
+          - bison
+          - xsltproc
+          - libgeos-dev
+          - libproj-dev
+          - libgdal-dev
+          - libjson-c-dev
+          - libprotobuf-c-dev
+          - protobuf-c-compiler
+          - libpcre2-dev
+          - libsfcgal-dev
+          - libgmp-dev
     control:
       - postgis
       - postgis_raster
@@ -738,7 +752,7 @@ extensions:
     # LDFLAGS on the configure line replaces the environment's, so it repeats
     # dpkg-buildflags' -z,relro.
     # libxml2-dev comes with neon-postgresql-NN-dev; libcgal-dev with libsfcgal-dev.
-    # libgmp-dev: postgis 3.7.0's configure requires libgmp (via pkg-config).
+    # per_major.19.build_depends replaces this list (14-18 stay as v0.4.0).
     build_depends:
       - flex
       - bison
@@ -751,7 +765,6 @@ extensions:
       - protobuf-c-compiler
       - libpcre2-dev
       - libsfcgal-dev
-      - libgmp-dev
 
   h3-pg:
     version: "4.1.3"
