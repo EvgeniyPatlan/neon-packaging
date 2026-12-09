@@ -111,12 +111,12 @@ setup() {
   [ "$status" -eq 1 ]
 }
 
-@test "ext_plan all lists online_advisor with majors 17, 18 and 19 only" {
+@test "ext_plan all lists online_advisor with majors 17 and 18 only (19 is a known gap)" {
   run ext_plan "$M" all
   [ "$status" -eq 0 ]
   local row
   row="$(grep -P '^online_advisor\t' <<<"$output")"
-  [ "$(cut -f3 <<<"$row")" = "17 18 19" ]
+  [ "$(cut -f3 <<<"$row")" = "17 18" ]
 }
 
 @test "ext_plan columns, defaults and dash for empty" {
@@ -270,8 +270,8 @@ setup() {
   # pgauditlogtofile comes after the pgaudit it depends on
   [ "$(grep -nP '^pgaudit\t' <<<"$output" | cut -d: -f1)" -lt "$(grep -nP '^pgauditlogtofile\t' <<<"$output" | cut -d: -f1)" ]
   run ext_entry_hashes "$M" all
-  # 26 x 5 majors + online_advisor on 17 and 18 + 25 entries on 19 (all but rdkit and pg_hashids)
-  [ "${#lines[@]}" -eq 157 ]
+  # 26 x 5 majors + online_advisor on 17 and 18 + 24 entries on 19 (all but rdkit, pg_hashids and online_advisor)
+  [ "${#lines[@]}" -eq 156 ]
 }
 
 @test "the real manifest: postgis is one autotools package with seven controls (four on 19), 3.3.3 on 14-16, 3.5.0 on 17, 3.6.4 on 18, 3.7.0 on 19" {
@@ -489,12 +489,15 @@ setup() {
   [ "$(awk -F'\t' '$3 !~ /(^| )18( |$)/ { print $1 }' <<<"$output" | paste -sd,)" = "" ]
   [ "$(awk -F'\t' '$3 ~ /(^| )18( |$)/' <<<"$output" | wc -l)" -eq 27 ]
   [ "$(awk -F'\t' '$5 == 1 { print $3 }' <<<"$output" | sort -u)" = "14 15 16 17 18 19" ]
-  # 19: every entry but the two known gaps (no Postgres 19 support upstream as of 2026-12)
-  [ "$(awk -F'\t' '$3 !~ /(^| )19( |$)/ { print $1 }' <<<"$output" | LC_ALL=C sort | paste -sd,)" = "pg_hashids,rdkit" ]
-  [ "$(awk -F'\t' '$3 ~ /(^| )19( |$)/' <<<"$output" | wc -l)" -eq 25 ]
+  # 19: every entry but the three known gaps (rdkit, pg_hashids: no Postgres 19 support upstream
+  # as of 2026-12; online_advisor: does not compile against 19)
+  [ "$(awk -F'\t' '$3 !~ /(^| )19( |$)/ { print $1 }' <<<"$output" | LC_ALL=C sort | paste -sd,)" = "online_advisor,pg_hashids,rdkit" ]
+  [ "$(awk -F'\t' '$3 ~ /(^| )19( |$)/' <<<"$output" | wc -l)" -eq 24 ]
   run ext_entry_json "$M" rdkit 19
   [ "$status" -eq 1 ]
   run ext_entry_json "$M" pg_hashids 19
+  [ "$status" -eq 1 ]
+  run ext_entry_json "$M" online_advisor 19
   [ "$status" -eq 1 ]
 }
 
@@ -686,12 +689,11 @@ setup() {
   done
 }
 
-@test "the real manifest: the 20 other extensions on 19 (version, source url, sha256)" {
+@test "the real manifest: the 19 other extensions on 19 (version, source url, sha256)" {
   local row name ver url sha
   # every row cites a PGDG 19 package, upstream's own 19 commit, or (pgjwt) pure SQL; see task-11b-report.md
   for row in \
     "pg_hint_plan|1.9.0|https://github.com/ossc-db/pg_hint_plan/archive/refs/tags/REL19_1_9_0.tar.gz|dec53df4a4a1119adcacdbb324859639c7105ee93dca7b499b3b1c6669386383" \
-    "online_advisor|1.0+gite24652f|https://github.com/knizhnik/online_advisor/archive/e24652f824ffac872141634394ea76320fbae4f0.tar.gz|1894289954e3d2ed1a5e4058126e3bd30f96d2c93b92665e0f8d2b81bee6ba46" \
     "pgjwt|0.2.0+gitf3d82fd|https://github.com/michelp/pgjwt/archive/f3d82fd30151e754e19ce5d6a06c71c20689ce3d.tar.gz|dae8ed99eebb7593b43013f6532d772b12dfecd55548d2673f2dfd0163f6d2b9" \
     "hypopg|1.4.5|https://github.com/HypoPG/hypopg/archive/refs/tags/1.4.5.tar.gz|9d1981af0c55ac75ab4e2648e0050ee626c1af4c68b24259e3c744ff5211ce49" \
     "rum|1.4+gitc341a57|https://github.com/postgrespro/rum/archive/c341a57a188fc2d6a6c44c55fc03fd0f3e43373b.tar.gz|4d7106be79c76701641cd9d4d33dac0699f699c346620a4439b93b53ca110535" \
@@ -718,9 +720,9 @@ setup() {
   done
 }
 
-@test "the real manifest: on 19, online_advisor, pgjwt and wal2json resolve exactly as on 18" {
+@test "the real manifest: on 19, pgjwt and wal2json resolve exactly as on 18" {
   local n a b
-  for n in online_advisor pgjwt wal2json; do
+  for n in pgjwt wal2json; do
     run ext_entry_json "$M" "$n" 18
     a="$(jq -cS 'del(.pg_majors)' <<<"$output")"
     run ext_entry_json "$M" "$n" 19
@@ -775,9 +777,10 @@ setup() {
 
 @test "README lists the 19 known gaps with their reasons" {
   local g
-  for g in rdkit pg_hashids address_standardizer postgis_tiger_geocoder; do
+  for g in rdkit pg_hashids online_advisor address_standardizer postgis_tiger_geocoder; do
     grep -qE "^\| \`$g\`" "$ROOT/README.md"
   done
   grep -q 'no Postgres 19 support upstream as of 2026-12' "$ROOT/README.md"
   grep -q 'moved to their own upstream repositories in postgis 3.7.0' "$ROOT/README.md"
+  grep -q "'QueryDesc' has no member named 'totaltime'" "$ROOT/README.md"
 }

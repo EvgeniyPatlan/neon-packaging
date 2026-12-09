@@ -450,6 +450,7 @@ Known gaps on Postgres 19 (the extension is not built for 19; 14-18 are unaffect
 |---|---|
 | `rdkit` | no Postgres 19 support upstream as of 2026-12 |
 | `pg_hashids` | no Postgres 19 support upstream as of 2026-12 |
+| `online_advisor` | upstream's newest commit (e24652f, "Port to PG19", 2026-03) does not build against 19: `online_advisor.c:638:78: error: 'QueryDesc' has no member named 'totaltime'` and `online_advisor.c:810:40: error: too many arguments to function 'InstrAlloc'` |
 | `address_standardizer` (and `address_standardizer_data_us`) | moved to their own upstream repositories in postgis 3.7.0; the postgis 19 package ships four controls |
 | `postgis_tiger_geocoder` | moved to its own upstream repository in postgis 3.7.0; the postgis 19 package ships four controls |
 
