@@ -23,7 +23,7 @@
 #                  DEP-5 text in extensions/templates/licenses/ (rendered into debian/copyright)
 #   pg_majors      subset of PG_MAJORS (common/versions.sh)
 #   per_major      {NN: {version?, source?, patches?, copyright?, copyright_extra?, extra_sources?,
-#                  cmake_args?, configure_args?}} merged over the base entry for major NN with jq's
+#                  cmake_args?, configure_args?, control?}} merged over the base entry for major NN with jq's
 #                  recursive merge: maps merge key by key (a per_major source with only url keeps
 #                  the base sha256), lists and strings replace the base value entirely
 #   package        default: name lowercased, _ -> -
@@ -56,7 +56,7 @@ extensions:
       - "Portions Copyright (c) 1996-2024, PostgreSQL Global Development Group"
       - "Portions Copyright (c) 1994, The Regents of the University of California"
     type: pgxs
-    pg_majors: [14, 15, 16, 17, 18]
+    pg_majors: [14, 15, 16, 17, 18, 19]
     # 0.8.1 is the first release with 18 support. 14-17 stay on 0.8.0 with neon's
     # pgvector.patch, which also installs the 0.7.4 install script that existing
     # computes need. 18 has no older computes, so it takes the newest release (as
@@ -64,6 +64,19 @@ extensions:
     # compute/patches/pgvector_v0.8.7.patch (github.com/Zabaca/peat).
     per_major:
       18:
+        version: "0.8.7"
+        source:
+          url: https://github.com/pgvector/pgvector/archive/refs/tags/v0.8.7.tar.gz
+          sha256: cac0b10c360f05b2d521200105ba3697e773d4cd3731f5a915a7e37ebe0bea85
+        extra_sources: []
+        copyright:
+          - "Portions Copyright (c) 1996-2026, PostgreSQL Global Development Group"
+          - "Portions Copyright (c) 1994, The Regents of the University of California"
+        patches:
+          - overrides/pgvector/patches/pgvector-0.8.7-neon-smgr.patch
+      # 19 takes the same release and smgr-only patch as 18 (the patch applies to 0.8.7
+      # unchanged). 0.8.7 predates Postgres 19; it is built against the pg19 branch.
+      19:
         version: "0.8.7"
         source:
           url: https://github.com/pgvector/pgvector/archive/refs/tags/v0.8.7.tar.gz
@@ -348,9 +361,14 @@ extensions:
     copyright:
       - "Copyright (c) 2015, Citus Data"
     type: pgxs
-    pg_majors: [14, 15, 16, 17, 18]
+    pg_majors: [14, 15, 16, 17, 18, 19]
     per_major:
       18:
+        version: "1.6.8"
+        source:
+          url: https://github.com/citusdata/pg_cron/archive/refs/tags/v1.6.8.tar.gz
+          sha256: c19ab9bb35406c60fb51ecda993737c083850abe424acb6c1030439d00a1f8e4
+      19:
         version: "1.6.8"
         source:
           url: https://github.com/citusdata/pg_cron/archive/refs/tags/v1.6.8.tar.gz
@@ -499,9 +517,18 @@ extensions:
       - "Copyright (c) 2017 OmniTI, Inc."
       - "Copyright (c) 2018-2024 Crunchy Data Solutions, Inc."
     type: pgxs
-    pg_majors: [14, 15, 16, 17, 18]
+    pg_majors: [14, 15, 16, 17, 18, 19]
     per_major:
       18:
+        version: "5.5.1"
+        source:
+          url: https://github.com/pgpartman/pg_partman/archive/refs/tags/v5.5.1.tar.gz
+          sha256: 03671eb27a0dc0056a3eacf1435c0e2651dfb4d32d235fb3075e066106f68a9b
+        copyright:
+          - "Copyright (c) 2017 OmniTI, Inc."
+          - "Copyright (c) 2018-2025 Crunchy Data Solutions, Inc."
+          - "Copyright (c) 2025-2026 Snowflake, Inc."
+      19:
         version: "5.5.1"
         source:
           url: https://github.com/pgpartman/pg_partman/archive/refs/tags/v5.5.1.tar.gz
@@ -539,17 +566,19 @@ extensions:
 
   pgaudit:
     # Base values are the newest major; every major is listed explicitly below.
-    version: "18.1"
+    version: "19.0"
     source:
-      url: https://github.com/pgaudit/pgaudit/archive/refs/tags/18.1.tar.gz
-      sha256: f585ef3c741d7bad322b69c9c917b9ed79c800f15460f585be4cc96ef3f8ce0f
+      url: https://github.com/pgaudit/pgaudit/archive/refs/tags/19.0.tar.gz
+      sha256: 92a54b2c0b62d60f6dfc91fa5e99ca5b74dac327d5e4fee4b100624e9caff9bd
     license: PostgreSQL
     copyright:
       - "Copyright is novated to the PostgreSQL Global Development Group."
     type: pgxs
-    pg_majors: [14, 15, 16, 17, 18]
+    pg_majors: [14, 15, 16, 17, 18, 19]
     # The patches are functional: no audit logging in parallel workers. 18.x has no
-    # patch: its pgaudit.c already has the same four IsParallelWorker() guards.
+    # patch: its pgaudit.c already has the same four IsParallelWorker() guards. 19.0
+    # has none either: three guards (ExecutorStart, ExecutorCheckPerms, ExecutorEnd)
+    # cover the same paths, as 19.0 dropped the ExecutorRun hook.
     per_major:
       14:
         version: "1.6.3"
@@ -586,6 +615,11 @@ extensions:
         source:
           url: https://github.com/pgaudit/pgaudit/archive/refs/tags/18.1.tar.gz
           sha256: f585ef3c741d7bad322b69c9c917b9ed79c800f15460f585be4cc96ef3f8ce0f
+      19:
+        version: "19.0"
+        source:
+          url: https://github.com/pgaudit/pgaudit/archive/refs/tags/19.0.tar.gz
+          sha256: 92a54b2c0b62d60f6dfc91fa5e99ca5b74dac327d5e4fee4b100624e9caff9bd
     control: pgaudit
     must_have: true
     trusted: false
@@ -617,16 +651,16 @@ extensions:
     # One package with all seven controls (upstream compute ships them together). The
     # loaders and man pages stay, under /opt/neon/vNN/{bin,share/man/man1}.
     # Base values are the newest major; every major is listed explicitly below.
-    version: "3.6.4"
+    version: "3.7.0"
     source:
-      url: https://download.osgeo.org/postgis/source/postgis-3.6.4.tar.gz
-      sha256: ed8dc6679f1e06f7b113592b04cde2a7e00f1b1e681294c8ca2204058990cec6
+      url: https://download.osgeo.org/postgis/source/postgis-3.7.0.tar.gz
+      sha256: 832bbf50f2b6f57fab053bc9676b3bfe641e5bf966cdcb28c7926f8d4b3c5e04
     license: GPL-2+
     copyright:
       - "Copyright (C) 2001-2006 Refractions Research Inc."
       - "Copyright (C) 2011-2013 Regents of the University of California"
     type: autotools
-    pg_majors: [14, 15, 16, 17, 18]
+    pg_majors: [14, 15, 16, 17, 18, 19]
     per_major:
       14:
         version: "3.3.3"
@@ -666,6 +700,21 @@ extensions:
         source:
           url: https://download.osgeo.org/postgis/source/postgis-3.6.4.tar.gz
           sha256: ed8dc6679f1e06f7b113592b04cde2a7e00f1b1e681294c8ca2204058990cec6
+      # 3.7.0 is the first release with 19 support (PostgreSQL 14-19). It no longer ships
+      # address_standardizer or postgis_tiger_geocoder (moved to their own repositories),
+      # so 19 has four controls. Built against trixie's SFCGAL 2.0.0 like 14-18: the
+      # postgis_sfcgal functions that need SFCGAL 2.3 are compiled out.
+      19:
+        version: "3.7.0"
+        configure_args: --with-sfcgal=/usr/bin/sfcgal-config LDFLAGS=-Wl,-z,relro,-rpath,/opt/neon/v19/lib
+        source:
+          url: https://download.osgeo.org/postgis/source/postgis-3.7.0.tar.gz
+          sha256: 832bbf50f2b6f57fab053bc9676b3bfe641e5bf966cdcb28c7926f8d4b3c5e04
+        control:
+          - postgis
+          - postgis_raster
+          - postgis_topology
+          - postgis_sfcgal
     control:
       - postgis
       - postgis_raster
@@ -689,6 +738,7 @@ extensions:
     # LDFLAGS on the configure line replaces the environment's, so it repeats
     # dpkg-buildflags' -z,relro.
     # libxml2-dev comes with neon-postgresql-NN-dev; libcgal-dev with libsfcgal-dev.
+    # libgmp-dev: postgis 3.7.0's configure requires libgmp (via pkg-config).
     build_depends:
       - flex
       - bison
@@ -701,6 +751,7 @@ extensions:
       - protobuf-c-compiler
       - libpcre2-dev
       - libsfcgal-dev
+      - libgmp-dev
 
   h3-pg:
     version: "4.1.3"

@@ -33,7 +33,7 @@ setup() {
     bad-control:control bad-preload:test.preload \
     cmake-args-on-pgxs:cmake_args bad-cmake-args-charset:cmake_args bad-build-jobs-0:build_jobs \
     bad-build-jobs-65:build_jobs bad-control-list-empty:control bad-control-list-dup:control \
-    bad-control-list-item:control per-major-bad-field:per_major.17.build_depends \
+    bad-control-list-item:control per-major-bad-field:per_major.17.build_depends bad-per-major-control:per_major.19.control \
     bad-copyright-extra-license:copyright_extra bad-copyright-extra-files:copyright_extra \
     bad-copyright-extra-extra-key:copyright_extra; do
     f="${pair%%:*}"
@@ -121,9 +121,9 @@ setup() {
 @test "ext_plan columns, defaults and dash for empty" {
   run ext_plan "$M" pg_hint_plan
   [ "$status" -eq 0 ]
-  [ "$output" = $'pg_hint_plan\tpg-hint-plan\t14 15 16 17 18\t-\t0\tpg_hint_plan\t-\t-' ]
+  [ "$output" = $'pg_hint_plan\tpg-hint-plan\t14 15 16 17 18\t-\t0\tpg_hint_plan\t-\t-\t-' ]
   run ext_plan "$M" pgvector
-  [ "$output" = $'pgvector\tpgvector\t14 15 16 17 18\t-\t1\tvector\t-\t-' ]
+  [ "$output" = $'pgvector\tpgvector\t14 15 16 17 18 19\t-\t1\tvector\t-\t-\t-' ]
 }
 
 @test "ext_plan orders by depends and closes the selection" {
@@ -269,15 +269,20 @@ setup() {
   # pgauditlogtofile comes after the pgaudit it depends on
   [ "$(grep -nP '^pgaudit\t' <<<"$output" | cut -d: -f1)" -lt "$(grep -nP '^pgauditlogtofile\t' <<<"$output" | cut -d: -f1)" ]
   run ext_entry_hashes "$M" all
-  # 26 x 5 majors + online_advisor on 17 and 18 only
-  [ "${#lines[@]}" -eq 132 ]
+  # 26 x 5 majors + online_advisor on 17 and 18 only + the five must-haves on 19
+  [ "${#lines[@]}" -eq 137 ]
 }
 
-@test "the real manifest: postgis is one autotools package with seven controls, 3.3.3 on 14-16, 3.5.0 on 17 and 3.6.4 on 18" {
+@test "the real manifest: postgis is one autotools package with seven controls (four on 19), 3.3.3 on 14-16, 3.5.0 on 17, 3.6.4 on 18, 3.7.0 on 19" {
   local nn bd
   run ext_plan "$M" all
-  [ "$(awk -F'\t' '$1 == "postgis" { print $2 "|" $3 "|" $6 }' <<<"$output")" = \
-    "postgis|14 15 16 17 18|postgis,postgis_raster,postgis_topology,postgis_sfcgal,postgis_tiger_geocoder,address_standardizer,address_standardizer_data_us" ]
+  [ "$(awk -F'\t' '$1 == "postgis" { print $2 "|" $3 "|" $6 "|" $9 }' <<<"$output")" = \
+    "postgis|14 15 16 17 18 19|postgis,postgis_raster,postgis_topology,postgis_sfcgal,postgis_tiger_geocoder,address_standardizer,address_standardizer_data_us|postgis_tiger_geocoder:14,15,16,17,18;address_standardizer:14,15,16,17,18;address_standardizer_data_us:14,15,16,17,18" ]
+  # 3.7.0 moved address_standardizer and tiger_geocoder out of the tree: four controls on 19
+  run ext_entry_json "$M" postgis 19
+  [ "$(jq -r '.control | join(",")' <<<"$output")" = "postgis,postgis_raster,postgis_topology,postgis_sfcgal" ]
+  run ext_entry_json "$M" postgis 18
+  [ "$(jq -r '.control | length' <<<"$output")" = 7 ]
   for nn in 14 15 16; do
     run ext_entry_json "$M" postgis "$nn"
     [ "$(jq -r '.version + " " + .source.url' <<<"$output")" = "3.3.3 https://download.osgeo.org/postgis/source/postgis-3.3.3.tar.gz" ]
@@ -477,12 +482,78 @@ setup() {
   [ "${all[*]}" = "pgjwt:all pgtap:all" ]
 }
 
-@test "the real manifest: every entry lists 18 (no 18 gaps in the manifest) and the five must-haves build for 14-18" {
+@test "the real manifest: every entry lists 18 (no 18 gaps in the manifest) and the five must-haves build for 14-19" {
   run ext_plan "$M" all
   [ "$status" -eq 0 ]
   [ "$(awk -F'\t' '$3 !~ /(^| )18( |$)/ { print $1 }' <<<"$output" | paste -sd,)" = "" ]
   [ "$(awk -F'\t' '$3 ~ /(^| )18( |$)/' <<<"$output" | wc -l)" -eq 27 ]
-  [ "$(awk -F'\t' '$5 == 1 { print $3 }' <<<"$output" | sort -u)" = "14 15 16 17 18" ]
+  [ "$(awk -F'\t' '$5 == 1 { print $3 }' <<<"$output" | sort -u)" = "14 15 16 17 18 19" ]
+  # the other extensions get 19 in Task 11b: only the must-haves list it for now
+  [ "$(awk -F'\t' '$3 ~ /(^| )19( |$)/ { print $1 }' <<<"$output" | LC_ALL=C sort | paste -sd,)" = "pg_cron,pg_partman,pgaudit,pgvector,postgis" ]
+}
+
+@test "the real manifest: the five must-haves on 19 (pgvector 0.8.7, pg_cron 1.6.8, pg_partman 5.5.1, pgaudit 19.0, postgis 3.7.0)" {
+  local row name ver url sha
+  for row in \
+    "pgvector|0.8.7|https://github.com/pgvector/pgvector/archive/refs/tags/v0.8.7.tar.gz|cac0b10c360f05b2d521200105ba3697e773d4cd3731f5a915a7e37ebe0bea85" \
+    "pg_cron|1.6.8|https://github.com/citusdata/pg_cron/archive/refs/tags/v1.6.8.tar.gz|c19ab9bb35406c60fb51ecda993737c083850abe424acb6c1030439d00a1f8e4" \
+    "pg_partman|5.5.1|https://github.com/pgpartman/pg_partman/archive/refs/tags/v5.5.1.tar.gz|03671eb27a0dc0056a3eacf1435c0e2651dfb4d32d235fb3075e066106f68a9b" \
+    "pgaudit|19.0|https://github.com/pgaudit/pgaudit/archive/refs/tags/19.0.tar.gz|92a54b2c0b62d60f6dfc91fa5e99ca5b74dac327d5e4fee4b100624e9caff9bd" \
+    "postgis|3.7.0|https://download.osgeo.org/postgis/source/postgis-3.7.0.tar.gz|832bbf50f2b6f57fab053bc9676b3bfe641e5bf966cdcb28c7926f8d4b3c5e04"; do
+    IFS='|' read -r name ver url sha <<<"$row"
+    run ext_entry_json "$M" "$name" 19
+    [ "$status" -eq 0 ]
+    [ "$(jq -r '.version + " " + .source.url + " " + .source.sha256' <<<"$output")" = "$ver $url $sha" ]
+  done
+  # pgvector takes the same smgr-only patch as 18, without the 0.7.4 script
+  run ext_entry_json "$M" pgvector 19
+  [ "$(jq -r '.patches | join(",")' <<<"$output")" = "overrides/pgvector/patches/pgvector-0.8.7-neon-smgr.patch" ]
+  [ "$(jq -r '.extra_sources | length' <<<"$output")" = 0 ]
+  # pgaudit 19.0 guards parallel workers upstream: no patch
+  run ext_entry_json "$M" pgaudit 19
+  [ "$(jq -r '.patches // [] | length' <<<"$output")" = 0 ]
+  # postgis keeps the distro SFCGAL and links the loaders against neon's libpq
+  run ext_entry_json "$M" postgis 19
+  [ "$(jq -r .configure_args <<<"$output")" = "--with-sfcgal=/usr/bin/sfcgal-config LDFLAGS=-Wl,-z,relro,-rpath,/opt/neon/v19/lib" ]
+  [ "$(jq -r '.patches // [] | length' <<<"$output")" = 0 ]
+  [ "$(jq -r '.build_depends | index("libgmp-dev") != null' <<<"$output")" = true ]
+  [ "$(jq -r '.build_depends | index("libsfcgal-dev") != null' <<<"$output")" = true ]
+}
+
+@test "the real manifest: 14-18 resolve exactly as the v0.4.0 tag (version, source, patches, configure_args, extra sources)" {
+  local old="$BATS_TEST_TMPDIR/extensions-v0.4.0.yaml" n nn a b
+  git -C "$ROOT" show v0.4.0:common/extensions.yaml >"$old"
+  [ -s "$old" ]
+  while IFS= read -r n; do
+    for nn in 14 15 16 17 18; do
+      run ext_entry_json "$old" "$n" "$nn"
+      if [ "$status" -eq 1 ]; then
+        # v0.4.0 did not build it on this major: the current manifest must not either
+        run ext_entry_json "$M" "$n" "$nn"
+        [ "$status" -eq 1 ]
+        continue
+      fi
+      [ "$status" -eq 0 ]
+      a="$(jq -cS '[.version, .source.url, .source.sha256, (.patches // null), (.configure_args // null), (.cmake_args // null), (.extra_sources // null)]' <<<"$output")"
+      run ext_entry_json "$M" "$n" "$nn"
+      [ "$status" -eq 0 ]
+      b="$(jq -cS '[.version, .source.url, .source.sha256, (.patches // null), (.configure_args // null), (.cmake_args // null), (.extra_sources // null)]' <<<"$output")"
+      if [ "$a" != "$b" ]; then echo "$n $nn: v0.4.0 $a, now $b" >&2; false; fi
+    done
+  done < <(yq -r '.extensions | keys | .[]' "$old")
+  # no entry was dropped
+  [ "$(yq -r '.extensions | keys | .[]' "$old")" = "$(yq -r '.extensions | keys | .[]' "$M")" ]
+}
+
+@test "ext_validate: per_major may override the control list; ext_plan unions it and names the restricted controls" {
+  run ext_validate "$FX/per-major-control.yaml"
+  [ "$status" -eq 0 ]
+  run ext_entry_json "$FX/per-major-control.yaml" a 18
+  [ "$(jq -c .control <<<"$output")" = '["a","a_old"]' ]
+  run ext_entry_json "$FX/per-major-control.yaml" a 19
+  [ "$(jq -c .control <<<"$output")" = '["a","a_new"]' ]
+  run ext_plan "$FX/per-major-control.yaml" all
+  [ "$output" = $'a\ta\t17 18 19\t-\t0\ta,a_old,a_new\t-\t-\ta_old:17,18;a_new:19' ]
 }
 
 @test "the real manifest: pg_cron 1.6.4 and pg_partman 5.1.0 on 14-17 (as v0.3.1), 1.6.8 and 5.5.1 on 18" {
