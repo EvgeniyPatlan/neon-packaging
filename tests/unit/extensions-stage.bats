@@ -279,6 +279,16 @@ add_multi_control() {
   ! grep -q '^h3,' "$B/extensions/level1.list"
 }
 
+@test "level1.list leaves a control out of the majors its entry does not ship it on (plan column 9)" {
+  local t=$'\t' nn
+  printf 'h3%sh3%s14 17%s-%s0%sh3,h3_postgis%s-%s-%sh3_postgis:14\n' "$t" "$t" "$t" "$t" "$t" "$t" "$t" "$t" >>"$T/plan.tsv"
+  for nn in 14 17; do printf 'h3\t%s\th-h3-%s\n' "$nn" "$nn" >>"$T/hashes.tsv"; done
+  run_ext --pg_majors=14,17
+  [ "$status" -eq 0 ]
+  grep -qx 'h3 majors=14,17' "$B/extensions/level1.list"
+  grep -qx 'h3_postgis majors=14' "$B/extensions/level1.list"
+}
+
 @test "a gap on one major drops every control of the entry from that major" {
   add_multi_control
   echo "h3 14 deb" >"$T/failspec"

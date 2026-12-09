@@ -1,0 +1,15 @@
+extensions:
+  a:
+    version: "1.0"
+    source: {url: https://example.invalid/a.tar.gz, sha256: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa}
+    license: PostgreSQL
+    copyright: ["Copyright (c) 2010-2024, A"]
+    type: pgxs
+    pg_majors: [17, 18, 19]
+    # 19 drops a_old and adds a_new
+    per_major:
+      19:
+        version: "2.0"
+        control: [a, a_new]
+    control: [a, a_old]
+    trusted: true

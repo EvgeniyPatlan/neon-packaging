@@ -329,19 +329,39 @@ ext_build_major() {
 
 # ext_write_level1 -> level1.list for the entries with a control file and no
 # skip_create: one line per control (column 6 is the comma-joined list), all
-# with the entry's preload and built majors
+# with the entry's preload and built majors. Column 9 ("ctl:14,15;ctl2:19", - or
+# empty for none) lists the controls an entry ships on some majors only (per_major
+# control); those lines carry just the built majors in their list.
 ext_write_level1() {
-  local f="$BUILDDIR/extensions/level1.list" n control preload skip c controls
+  local f="$BUILDDIR/extensions/level1.list" n control preload skip only c controls majors
   : >"$f"
-  while IFS=$'\t' read -r n _ _ _ _ control preload skip; do
+  while IFS=$'\t' read -r n _ _ _ _ control preload skip only; do
     [[ "$control" != - && "$skip" == - && -n "${EXT_BUILT_ON[$n]:-}" ]] || continue
     if [[ "$preload" == - ]]; then preload=""; else preload=" preload=$preload"; fi
     IFS=, read -r -a controls <<<"$control"
     for c in "${controls[@]}"; do
-      printf '%s%s majors=%s\n' "$c" "$preload" "${EXT_BUILT_ON[$n]}" >>"$f"
+      majors="$(ext_control_majors "$c" "${EXT_BUILT_ON[$n]}" "${only:--}")"
+      [[ -n "$majors" ]] || continue
+      printf '%s%s majors=%s\n' "$c" "$preload" "$majors" >>"$f"
     done
   done <"$BUILDDIR/extensions/plan.tsv"
   add_output "$f"
+}
+
+# ext_control_majors CONTROL BUILT_CSV ONLY -> the built majors (comma list) that ship
+# CONTROL; ONLY is plan column 9 (- when every control is on every major)
+ext_control_majors() {
+  local c="$1" built="$2" only="$3" item allowed="" m keep=()
+  if [[ "$only" != - ]]; then
+    while IFS= read -r item; do
+      [[ "${item%%:*}" == "$c" ]] && allowed=",${item#*:},"
+    done < <(tr ';' '\n' <<<"$only")
+  fi
+  if [[ -z "$allowed" ]]; then echo "$built"; return 0; fi
+  while IFS= read -r m; do
+    [[ "$allowed" == *",$m,"* ]] && keep+=("$m")
+  done < <(tr ',' '\n' <<<"$built")
+  ext_csv "${keep[@]}"
 }
 
 # ext_image_packages NN -> the packages of built-NN.list on one line, space

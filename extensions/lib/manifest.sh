@@ -104,6 +104,15 @@ def args_probs($p):
   [ ("cmake_args","configure_args") as $f | select(has($f))
     | if (.[$f] | args_ok) then empty
       else "\($p)\($f): only A-Za-z0-9_=./:,+@ - and space are allowed, plus the literal $(CURDIR) (got \(.[$f] | tojson))" end ];
+# a control value that is not null: an identifier or a non-empty list of distinct identifiers
+def control_probs($p):
+  if ident then []
+  elif type == "array" then
+    (if length == 0 then ["\($p): list must not be empty"]
+     elif (all(.[]; ident) | not) then ["\($p): every list item must be an identifier (got \(tojson))"]
+     elif (unique | length) != length then ["\($p): duplicate entry in list"]
+     else [] end)
+  else ["\($p): must be an identifier or a list of identifiers"] end;
 def known: ["cmake_args","configure_args","autogen","install_component","build_jobs","version","source","extra_sources","type","license","copyright","copyright_extra","pg_majors","per_major","package","control",
             "must_have","trusted","release","make_args","build_depends","runtime_depends",
             "depends","patches","test","arch"];
@@ -147,8 +156,9 @@ else
                | (if ($pgm | index($k)) and (($e.pg_majors // []) | map(tostring) | index($k)) then empty
                   else "per_major.\($k): not in pg_majors" end),
                  (if ($v | type) != "object" then "per_major.\($k): must be a map"
-                  else ($v | keys[] | select(. as $f | ["version","source","patches","copyright","copyright_extra","extra_sources","cmake_args","configure_args"] | index($f) | not)
-                        | "per_major.\($k).\(.): not allowed (version, source, patches, copyright, copyright_extra, extra_sources, cmake_args, configure_args only)"),
+                  else ($v | keys[] | select(. as $f | ["version","source","patches","copyright","copyright_extra","extra_sources","cmake_args","configure_args","control"] | index($f) | not)
+                        | "per_major.\($k).\(.): not allowed (version, source, patches, copyright, copyright_extra, extra_sources, cmake_args, configure_args, control only)"),
+                       (if ($v | has("control")) then ($v.control | control_probs("per_major.\($k).control")[]) else empty end),
                        ($v | field_probs("per_major.\($k)."; $e.type))[],
                        ($v | args_probs("per_major.\($k).")[]),
                        (if ($v | has("extra_sources")) then ($v.extra_sources | extra_probs("per_major.\($k).extra_sources")[]) else empty end),
@@ -276,7 +286,7 @@ ext_pkg_name() {
     | if $e == null then ("unknown extension \($n)\n" | halt_error(3)) else pkgname($n; $e) end' <<<"$json"
 }
 
-# _ext_rows FILE: TSV of every entry, columns as ext_plan (name pkg majors depends must control preload skip).
+# _ext_rows FILE: TSV of every entry, columns as ext_plan (name pkg majors depends must control preload skip control_majors).
 _ext_rows() {
   local json
   json="$(_ext_json "$1")" || return 1
@@ -284,16 +294,26 @@ _ext_rows() {
     { _ext_err "$1: extensions must be a map"; return 1; }
   jq -r "$_EXT_PKG_JQ"'
     def d: if . == null or . == "" then "-" else . end;
+    def ctls: if . == null then [] elif type == "array" then . else [.] end;
     (.extensions // {}) | to_entries[] | .key as $n | .value as $e
     | (if ($e.test | type) == "object" then $e.test else {} end) as $t
+    | (($e.pg_majors // []) | map(tostring)) as $ms
+    # the control list of each major (per_major.NN.control replaces the base list), their
+    # union in first-seen order, and the controls that are not on every major of the entry
+    | [ $ms[] as $m | ((($e.per_major // {})[$m] // {}) as $o
+        | if ($o | type) == "object" and ($o | has("control")) then $o.control else $e.control end | ctls) ] as $per
+    | (($e.control | ctls) + ($per | add // []) | reduce .[] as $c ([]; if index($c) then . else . + [$c] end)) as $union
+    | [ $union[] as $c | { c: $c, ms: [ range(0; $ms | length) | select($per[.] | index($c) != null) | $ms[.] ] }
+        | select(.ms != $ms) ] as $restricted
     | [ $n,
         pkgname($n; $e),
         (($e.pg_majors // []) | map(tostring) | join(" ") | d),
         (($e.depends // []) | join(",") | d),
         (if $e.must_have == true then "1" else "0" end),
-        ($e.control | if type == "array" then join(",") else . end | d),
+        ($union | join(",") | d),
         ($t.preload | d),
-        ($t.skip_create | d) ] | @tsv' <<<"$json"
+        ($t.skip_create | d),
+        ($restricted | map("\(.c):\(.ms | join(","))") | join(";") | d) ] | @tsv' <<<"$json"
 }
 
 # ext_plan FILE SELECTION   (all | none | a,b)
