@@ -63,7 +63,7 @@ stage_timeouts() {
 
 @test "parameter defaults" {
   jf_code | grep -Eq "name: 'AGENT_LABEL', defaultValue: 'docker'"
-  jf_code | grep -Eq "name: 'NEON_BRANCH', defaultValue: 'pg19'"
+  jf_code | grep -Eq "name: 'NEON_BRANCH', defaultValue: 'neon-packaging-v0.5.0'"
   jf_code | grep -Eq "name: 'EXTENSIONS', defaultValue: 'all'"
   jf_code | grep -Eq "name: 'FORCE', defaultValue: false"
   jf_code | grep -Fq 'agent { label params.AGENT_LABEL }'

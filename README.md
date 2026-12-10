@@ -51,7 +51,7 @@ select `423967a9d6f`. The 18 extensions take their own pins through `per_major`.
 must run with `io_method=sync`: the compute refuses `worker` and `io_uring`. There are no known gaps for 18 in the build.
 
 Postgres 19 (19.0) builds from `EvgeniyPatlan/postgres` branch `REL_19_STABLE_neon` and Neon's
-`pg19` branch, which is what `NEON_BRANCH` defaults to; Neon's `vendor/postgres-v19` gitlink
+tag `neon-packaging-v0.5.0` on the `pg19` branch (`NEON_BRANCH`); Neon's `vendor/postgres-v19` gitlink
 selects the Postgres commit. The 19 extensions take their own pins through `per_major: 19`; five
 are not built for 19 (rdkit, pg_hashids, online_advisor) or no longer ship in postgis
 (address_standardizer, postgis_tiger_geocoder), see Known limitations. The full build of
@@ -68,14 +68,15 @@ osgeo broke off the first): `neon-postgresql-18-postgis_3.6.4.orig.tar.gz` again
 `extras/ogc_test_suite`, is made from the same pinned upstream tarball (sha256 `ed8dc667…`) as
 `v0.4.0`'s, and `build-manifest.json` records the osgeo URL.
 
-`NEON_BRANCH` defaults to the `pg19` branch, a moving ref: a default run builds whatever `pg19`
-points at, and Neon's `vendor/postgres-vNN` gitlinks select the Postgres commits. The tag
-`neon-packaging-v0.5.0` in both forks marks the sources below, but the default does not point at
-it yet. Sources the 2026-12-10 full build was verified with:
+Sources this release was verified with, tagged `neon-packaging-v0.5.0` in both forks; `NEON_BRANCH`
+and the Jenkins default point at that tag:
 
 - Neon: `EvgeniyPatlan/neon` `pg19` @ `99dca1aaa307e16d0599f0d195a7570d3c23a198`
 - Postgres 19: `EvgeniyPatlan/postgres` `REL_19_STABLE_neon` @ `cd85af729cb72932fea17b5fdda488faacf43ae9`
 - Postgres 18: `REL_18_STABLE_neon` @ `423967a9d6f7b845e4b3b9d06652c978bccd2c55` (as in `v0.4.0`)
+
+A default run rebuilds exactly these; Neon's `vendor/postgres-vNN` gitlinks select the Postgres
+commits, and `pg19` can move without changing it.
 
 The `v0.4.0` release was built from the tag `neon-packaging-v0.4.0` in both forks (Neon
 `pg18-pg19` @ `2997362580ffb397510f0efb506a5d0dc664dc0f`); pass it with `--branch=` to rebuild

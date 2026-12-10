@@ -42,7 +42,7 @@ teardown() { rm -rf "$T"; }
   [ "$SDEB" = 0 ]
   [ "$DEB" = 0 ]
   [ "$INSTALL" = 0 ]
-  [ "$BRANCH" = pg19 ]
+  [ "$BRANCH" = neon-packaging-v0.5.0 ]
   [ "$REPO" = "$NEON_REPO" ]
 }
 
