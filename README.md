@@ -40,11 +40,13 @@ containers.
   15 minutes per major (14-17 minutes on majors 14-16, 10 on 17; peak about 2.9 GiB RAM at
   `build_jobs: 4`). With the
   extension stamps current, a run that rebuilt postgres and neon and ran all three test levels took
-  about 84 minutes (postgres 7, neon 12, images 3, level 1 35, level 2 under 1, level 3 4); an
-  unchanged re-run takes seconds.
+  about 84 minutes (postgres 7, neon 12, images 3, level 1 35, level 2 under 1, level 3 4) with
+  five majors; level 1 grows with the package count and the speed to `deb.debian.org`, so with six
+  majors plan on about 1.5-2 hours for it. An unchanged re-run takes seconds.
 
 Postgres 18 builds from `EvgeniyPatlan/postgres` (`PG_SUBMODULE_URL`, branch `REL_18_STABLE_neon`)
-and Neon's tag `neon-packaging-v0.4.0` on the `pg18-pg19` branch (the v0.4.0 sources). The 18 extensions take their own pins through `per_major`. Postgres 18 computes
+at the commit Neon's `vendor/postgres-v18` gitlink selects; `v0.4.0` and the `pg19` branch both
+select `423967a9d6f`. The 18 extensions take their own pins through `per_major`. Postgres 18 computes
 must run with `io_method=sync`: the compute refuses `worker` and `io_uring`. There are no known gaps for 18 in the build.
 
 Postgres 19 (19.0) builds from `EvgeniyPatlan/postgres` branch `REL_19_STABLE_neon` and Neon's
@@ -57,13 +59,23 @@ Postgres 19 `REL_19_STABLE_neon` @ `cd85af729cb72932fea17b5fdda488faacf43ae9`. I
 same package names, Postgres minors (14.18, 15.13, 16.9, 17.5, 18.7) and extension versions as
 `v0.4.0`. The Neon-built debs (`neon-storage`, the tools, `-neon`, `-walredo`) and the `+neon`
 suffix of the Postgres debs move from `0.8505` to `0.8529`, because they come from the `pg19` ref.
+One source differs: in that build the 18 postgis source came from the snapshot.debian.org
+fallback (osgeo was failing), so `neon-postgresql-18-postgis_3.6.4.orig.tar.gz` lacks
+`extras/ogc_test_suite`, differs from `v0.4.0`'s under the same name, and `build-manifest.json`
+records the snapshot URL. Whether to rebuild it from osgeo before a release is pending the
+owner's decision.
 
-Sources this release was verified with, tagged `neon-packaging-v0.4.0` in both forks; `NEON_BRANCH` and the Jenkins default point at that tag:
+`NEON_BRANCH` defaults to the `pg19` branch, a moving ref: a default run builds whatever `pg19`
+points at, and Neon's `vendor/postgres-vNN` gitlinks select the Postgres commits. No release tag
+pins it yet. Sources the 2026-12-10 full build was verified with:
 
-- Neon: `EvgeniyPatlan/neon` `pg18-pg19` @ `2997362580ffb397510f0efb506a5d0dc664dc0f`
-- Postgres 18: `EvgeniyPatlan/postgres` `REL_18_STABLE_neon` @ `423967a9d6f7b845e4b3b9d06652c978bccd2c55`
+- Neon: `EvgeniyPatlan/neon` `pg19` @ `99dca1aaa307e16d0599f0d195a7570d3c23a198`
+- Postgres 19: `EvgeniyPatlan/postgres` `REL_19_STABLE_neon` @ `cd85af729cb72932fea17b5fdda488faacf43ae9`
+- Postgres 18: `REL_18_STABLE_neon` @ `423967a9d6f7b845e4b3b9d06652c978bccd2c55` (as in `v0.4.0`)
 
-A default run rebuilds exactly these; Neon's `vendor/postgres-v18` gitlink selects the Postgres commit. To build another Neon commit, pass a branch, tag or sha with `--branch=` (or `NEON_BRANCH`).
+The `v0.4.0` release was built from the tag `neon-packaging-v0.4.0` in both forks (Neon
+`pg18-pg19` @ `2997362580ffb397510f0efb506a5d0dc664dc0f`); pass it with `--branch=` to rebuild
+those sources. To build any other Neon commit, pass a branch, tag or sha with `--branch=` (or `NEON_BRANCH`).
 
 The Postgres minors, extension versions and package set for 14-17 are unchanged from `v0.3.1`. The
 Neon components built for them (`neon-storage`, the `-neon` extension, `-walredo` and the compute
