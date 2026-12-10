@@ -61,14 +61,12 @@ same package names, Postgres minors (14.18, 15.13, 16.9, 17.5, 18.7) and extensi
 `v0.4.0`. The Neon-built debs (`neon-storage`, the tools, `-neon`, `-walredo`) and the `+neon`
 suffix of the Postgres debs move from `0.8505` to `0.8529`, because they come from the `pg19` ref.
 These Neon components also change behaviour; see "Changes for 14-18 in v0.5.0".
-One source differs: in that build the 18 postgis source came from the snapshot.debian.org
-fallback (osgeo was failing), so `neon-postgresql-18-postgis_3.6.4.orig.tar.gz` lacks
-`extras/ogc_test_suite`, differs from `v0.4.0`'s under the same name, and `build-manifest.json`
-records the snapshot URL. On 2026-12-10 an owner-approved rebuild of postgis 18 alone tried osgeo
-again. osgeo broke off the download after 4.5 minutes (`HTTP/2 stream 1 was not closed cleanly:
-INTERNAL_ERROR`), so the build used the fallback again and produced the same orig tarball (sha256
-`f113772c…`). Whether to retry from osgeo or accept this tarball before a release is the owner's
-decision.
+All postgis sources, 18's included, come from `download.osgeo.org`. In the full build the 18
+postgis source had come from the snapshot.debian.org fallback (osgeo was failing), so it lacked
+`extras/ogc_test_suite`. On 2026-12-10 postgis 18 alone was rebuilt from osgeo (the second try;
+osgeo broke off the first): `neon-postgresql-18-postgis_3.6.4.orig.tar.gz` again contains
+`extras/ogc_test_suite`, is made from the same pinned upstream tarball (sha256 `ed8dc667…`) as
+`v0.4.0`'s, and `build-manifest.json` records the osgeo URL.
 
 `NEON_BRANCH` defaults to the `pg19` branch, a moving ref: a default run builds whatever `pg19`
 points at, and Neon's `vendor/postgres-vNN` gitlinks select the Postgres commits. The tag
