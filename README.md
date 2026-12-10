@@ -34,8 +34,9 @@ containers.
 - Disk: a full build with all 27 extensions used about 35 GB under the build dir (`src/` is the
   bulk), plus Docker images. The extensions deps image is about 2.9 GB per major (GDAL, CGAL,
   Boost and friends), and every changed build-dependency set commits a new one.
-- A cold full run of the core stages (four majors, nothing cached, measured before Postgres 18) took about 80 minutes on the
-  dev host. The `extensions` stage from cold takes about 2 hours: the 23 pgxs extensions about
+- A cold full run of the core stages took about 80 minutes on the dev host, measured with four
+  majors before Postgres 18 and not re-measured since. With six majors and the builder image
+  already present, the 2026-12-09 rebuild took 26 minutes for `postgres` and 14 for `neon`. The `extensions` stage from cold takes about 2 hours: the 23 pgxs extensions about
   22 minutes, postgis, h3-pg and pgrouting together about 9 minutes per major, and rdkit about
   15 minutes per major (14-17 minutes on majors 14-16, 10 on 17; peak about 2.9 GiB RAM at
   `build_jobs: 4`). With the
@@ -59,15 +60,20 @@ Postgres 19 `REL_19_STABLE_neon` @ `cd85af729cb72932fea17b5fdda488faacf43ae9`. I
 same package names, Postgres minors (14.18, 15.13, 16.9, 17.5, 18.7) and extension versions as
 `v0.4.0`. The Neon-built debs (`neon-storage`, the tools, `-neon`, `-walredo`) and the `+neon`
 suffix of the Postgres debs move from `0.8505` to `0.8529`, because they come from the `pg19` ref.
+These Neon components also change behaviour; see "Changes for 14-18 in v0.5.0".
 One source differs: in that build the 18 postgis source came from the snapshot.debian.org
 fallback (osgeo was failing), so `neon-postgresql-18-postgis_3.6.4.orig.tar.gz` lacks
 `extras/ogc_test_suite`, differs from `v0.4.0`'s under the same name, and `build-manifest.json`
-records the snapshot URL. Whether to rebuild it from osgeo before a release is pending the
-owner's decision.
+records the snapshot URL. On 2026-12-10 an owner-approved rebuild of postgis 18 alone tried osgeo
+again. osgeo broke off the download after 4.5 minutes (`HTTP/2 stream 1 was not closed cleanly:
+INTERNAL_ERROR`), so the build used the fallback again and produced the same orig tarball (sha256
+`f113772c…`). Whether to retry from osgeo or accept this tarball before a release is the owner's
+decision.
 
 `NEON_BRANCH` defaults to the `pg19` branch, a moving ref: a default run builds whatever `pg19`
-points at, and Neon's `vendor/postgres-vNN` gitlinks select the Postgres commits. No release tag
-pins it yet. Sources the 2026-12-10 full build was verified with:
+points at, and Neon's `vendor/postgres-vNN` gitlinks select the Postgres commits. The tag
+`neon-packaging-v0.5.0` in both forks marks the sources below, but the default does not point at
+it yet. Sources the 2026-12-10 full build was verified with:
 
 - Neon: `EvgeniyPatlan/neon` `pg19` @ `99dca1aaa307e16d0599f0d195a7570d3c23a198`
 - Postgres 19: `EvgeniyPatlan/postgres` `REL_19_STABLE_neon` @ `cd85af729cb72932fea17b5fdda488faacf43ae9`
@@ -80,6 +86,27 @@ those sources. To build any other Neon commit, pass a branch, tag or sha with `-
 The Postgres minors, extension versions and package set for 14-17 are unchanged from `v0.3.1`. The
 Neon components built for them (`neon-storage`, the `-neon` extension, `-walredo` and the compute
 tools) are not: they come from the newer Neon ref and carry these behaviour fixes.
+
+## Changes for 14-18 in v0.5.0
+
+The Postgres minors, extension versions and package set for 14-18 are unchanged from `v0.4.0`.
+The Neon components built for them come from Neon `99dca1aaa3` (`pg19`) instead of `2997362580`,
+with these changes for 14-18 (the line is where the change is):
+
+- Logical decoding of RM_NEON records builds the base snapshot in fast-forward mode too, as
+  upstream `heap_decode()` does since `aaf9e95e876` ("Fix xmin advancement during fast_forward
+  decoding"). Neon commit `68d63db0e` (`pgxn/neon_rmgr/neon_rmgr_decode.c`). 16, 17 and 18:
+  `neon_rmgr.so` ships in `neon-postgresql-NN-walredo`, and its decode code is compiled only from
+  16 on. Before, a slot advanced in fast-forward mode
+  (`pg_replication_slot_advance()`, or a consumer that fast-forwards) could move its
+  `catalog_xmin` too early, so VACUUM could remove catalog rows that decoding still needed (seen as
+  "pg_attribute catalog is missing 1 attribute(s)"). Now such a slot's `catalog_xmin` advances
+  later, as in upstream Postgres: expect it to trail further behind than with `v0.4.0`, and catalog
+  bloat to be held a little longer while the slot lags.
+- The storage binaries (`neon-storage`: pageserver, safekeeper and the tools) also decode and
+  serve Postgres 19. For 14-18 they behave as before: the WAL record formats they store for 14-18
+  are unchanged (pinned by a golden-bytes test), and the multixact code was refactored for 19's
+  64-bit offsets but gives the same offsets, pages and segment names for 14-18.
 
 ## Changes for 14-17 in v0.4.0
 
