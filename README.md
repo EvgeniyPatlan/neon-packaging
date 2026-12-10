@@ -127,6 +127,10 @@ Verified against Neon `2997362580` (the line is where the fix is):
 ./build-all.sh --builddir=$PWD/build
 ```
 
+For a step-by-step guide to installing the packages, starting Neon with `neon_local` or the
+images, checking that it works, and running the tests, see
+[docs/run-and-test-guide.md](docs/run-and-test-guide.md).
+
 This builds all six Postgres majors and Neon from `NEON_REPO`/`NEON_BRANCH`
 (see `common/versions.sh`), builds the images, and runs the three test levels. Re-running the same
 command is cheap: every stage whose inputs are unchanged logs `up to date, skipping`.
