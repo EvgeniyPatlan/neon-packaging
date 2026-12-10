@@ -82,10 +82,6 @@ The `v0.4.0` release was built from the tag `neon-packaging-v0.4.0` in both fork
 `pg18-pg19` @ `2997362580ffb397510f0efb506a5d0dc664dc0f`); pass it with `--branch=` to rebuild
 those sources. To build any other Neon commit, pass a branch, tag or sha with `--branch=` (or `NEON_BRANCH`).
 
-The Postgres minors, extension versions and package set for 14-17 are unchanged from `v0.3.1`. The
-Neon components built for them (`neon-storage`, the `-neon` extension, `-walredo` and the compute
-tools) are not: they come from the newer Neon ref and carry these behaviour fixes.
-
 ## Changes for 14-18 in v0.5.0
 
 The Postgres minors, extension versions and package set for 14-18 are unchanged from `v0.4.0`.
@@ -108,6 +104,10 @@ with these changes for 14-18 (the line is where the change is):
   64-bit offsets but gives the same offsets, pages and segment names for 14-18.
 
 ## Changes for 14-17 in v0.4.0
+
+The Postgres minors, extension versions and package set for 14-17 are unchanged from `v0.3.1`. The
+Neon components built for them (`neon-storage`, the `-neon` extension, `-walredo` and the compute
+tools) are not: they come from the newer Neon ref and carry these behaviour fixes.
 
 Verified against Neon `2997362580` (the line is where the fix is):
 
