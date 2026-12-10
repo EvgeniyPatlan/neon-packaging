@@ -130,6 +130,8 @@ Verified against Neon `2997362580` (the line is where the fix is):
 For a step-by-step guide to installing the packages, starting Neon with `neon_local` or the
 images, checking that it works, and running the tests, see
 [docs/run-and-test-guide.md](docs/run-and-test-guide.md).
+For how this repository is laid out, how a build works inside, and how to make changes and
+releases, see [docs/repository-guide.md](docs/repository-guide.md).
 
 This builds all six Postgres majors and Neon from `NEON_REPO`/`NEON_BRANCH`
 (see `common/versions.sh`), builds the images, and runs the three test levels. Re-running the same
