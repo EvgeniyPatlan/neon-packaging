@@ -10,8 +10,9 @@ What you get:
 - `neon-storage`, `neon-compute-tools` and `neon-local-tools`, installed under `/opt/neon/bin`.
 - Third-party extension packages `neon-postgresql-NN-<ext>`, built from the manifest
   `common/extensions.yaml`: 23 pgxs extensions, postgis (autotools), and h3-pg, pgrouting and
-  rdkit (cmake). That is 132 debs across majors 14-18 (online_advisor builds for 17 and 18 only); with Postgres,
-  Neon and the tools, a full build is 155 binary debs plus 145 `-dbgsym`.
+  rdkit (cmake). That is 156 debs across majors 14-19: 26 per major on 14-16, 27 on 17 and 18
+  (online_advisor builds for 17 and 18 only) and 24 on 19 (see the known gaps); with Postgres,
+  Neon and the tools, a full build is 183 binary debs plus 171 `-dbgsym`.
 - A storage image (`<prefix>/neon`) and one compute image per major (`<prefix>/compute-node-vNN`).
 - JUnit results for the three test levels and a `build-manifest.json` (with the `extensions` built
   and the `known_gaps`).
@@ -43,9 +44,19 @@ containers.
   unchanged re-run takes seconds.
 
 Postgres 18 builds from `EvgeniyPatlan/postgres` (`PG_SUBMODULE_URL`, branch `REL_18_STABLE_neon`)
-and Neon's tag `neon-packaging-v0.4.0` on the `pg18-pg19` branch (the v0.4.0 sources; `NEON_BRANCH` now defaults to `pg19`). The 18 extensions take their own pins through `per_major`. Postgres 18 computes
-must run with `io_method=sync`: the compute refuses `worker` and `io_uring`. Postgres 19 is not
-supported. There are no known gaps for 18 in the build.
+and Neon's tag `neon-packaging-v0.4.0` on the `pg18-pg19` branch (the v0.4.0 sources). The 18 extensions take their own pins through `per_major`. Postgres 18 computes
+must run with `io_method=sync`: the compute refuses `worker` and `io_uring`. There are no known gaps for 18 in the build.
+
+Postgres 19 (19.0) builds from `EvgeniyPatlan/postgres` branch `REL_19_STABLE_neon` and Neon's
+`pg19` branch, which is what `NEON_BRANCH` defaults to; Neon's `vendor/postgres-v19` gitlink
+selects the Postgres commit. The 19 extensions take their own pins through `per_major: 19`; five
+are not built for 19 (rdkit, pg_hashids, online_advisor) or no longer ship in postgis
+(address_standardizer, postgis_tiger_geocoder), see Known limitations. The full build of
+2026-12-10 was verified with Neon `pg19` @ `99dca1aaa307e16d0599f0d195a7570d3c23a198` and
+Postgres 19 `REL_19_STABLE_neon` @ `cd85af729cb72932fea17b5fdda488faacf43ae9`. In that build, 14-18 have the
+same package names, Postgres minors (14.18, 15.13, 16.9, 17.5, 18.7) and extension versions as
+`v0.4.0`. The Neon-built debs (`neon-storage`, the tools, `-neon`, `-walredo`) and the `+neon`
+suffix of the Postgres debs move from `0.8505` to `0.8529`, because they come from the `pg19` ref.
 
 Sources this release was verified with, tagged `neon-packaging-v0.4.0` in both forks; `NEON_BRANCH` and the Jenkins default point at that tag:
 
@@ -236,6 +247,12 @@ Manifest fields, per entry:
   the primary's top-level directory (its file name without the archive suffix), and for an
   autotools entry without `autogen` a `configure` script; a sha256 mismatch on either source is
   a hard failure. The fallback is left out of the entry hash, so adding one rebuilds nothing.
+  **postgis fallback:** it is used only when `download.osgeo.org` fails (the log then says
+  `postgis vNN: source from the fallback ...`, and `build-manifest.json` records the snapshot URL
+  as `source_url`). Debian's `+dfsg` tarball has the same tree as osgeo's except that it lacks
+  `extras/ogc_test_suite`, so the orig tarball (`neon-postgresql-NN-postgis_<ver>.orig.tar.*`) and
+  the source package differ from a build that used osgeo, under the same version. A release
+  build should take postgis from osgeo on every major.
 - `per_major: {NN: {...}}` may override `version`, `source`, `patches`, `copyright`,
   `copyright_extra`, `extra_sources`, `cmake_args` and `configure_args` for one major. It is
   merged over the entry with jq's recursive merge (`*`): maps merge key by key, except `source`,
@@ -245,8 +262,8 @@ Manifest fields, per entry:
 
 ### cmake and autotools entries (batches b and c)
 
-- **postgis is a must-have.** postgis 3.3.3 (14-16), 3.5.0 (17) and 3.6.4 (18) are one package,
-  `neon-postgresql-NN-postgis`, with all seven controls (`postgis`, `postgis_raster`,
+- **postgis is a must-have.** postgis 3.3.3 (14-16), 3.5.0 (17), 3.6.4 (18) and 3.7.0 (19) are one package,
+  `neon-postgresql-NN-postgis`, with all seven controls on 14-18 and four on 19 (`postgis`, `postgis_raster`,
   `postgis_topology`, `postgis_sfcgal`, `postgis_tiger_geocoder`, `address_standardizer`,
   `address_standardizer_data_us`), all trusted. A postgis failure on any major fails the stage;
   h3-pg and pgrouting (`depends: [postgis]`) become `depends` gaps on that major. The loaders
@@ -460,6 +477,9 @@ Known gaps on Postgres 19 (the extension is not built for 19; 14-18 are unaffect
 | `online_advisor` | upstream's newest commit (e24652f, "Port to PG19", 2026-03) does not build against 19: `online_advisor.c:638:78: error: 'QueryDesc' has no member named 'totaltime'` and `online_advisor.c:810:40: error: too many arguments to function 'InstrAlloc'` |
 | `address_standardizer` (and `address_standardizer_data_us`) | moved to their own upstream repositories in postgis 3.7.0; the postgis 19 package ships four controls |
 | `postgis_tiger_geocoder` | moved to its own upstream repository in postgis 3.7.0; the postgis 19 package ships four controls |
+
+- On 19, postgis 3.7.0 is built against trixie's SFCGAL 2.0.0 like 14-18; the `postgis_sfcgal`
+  functions that need SFCGAL 2.3 exist but raise an error when called.
 
 - Batches (a) to (c) exist: the 23 pgxs extensions, h3-pg, pgrouting, rdkit and postgis. Batches
   (d) (pgrx/Rust extensions) and (e) (timescaledb, plv8, pg_duckdb, pgbouncer and other heavy or
